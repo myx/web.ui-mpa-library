@@ -1,0 +1,17 @@
+.DS_Store
+**/.DS_Store
+Thumbs.db
+Desktop.ini
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+*.tmp
+*.bak
+*.orig
+*.rej
+*.log
+.env
+.env.*
+.claude/

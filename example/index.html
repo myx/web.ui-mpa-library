@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Lamps</title>
+<link rel="stylesheet" href="../../ui-mlt-library/src/mlt261/mlt.css">
+<link rel="stylesheet" href="../../ui-mlt-library/src/mlt261-forms/mlt-forms.css">
+<link rel="stylesheet" href="../../ui-mlt-library/src/mlt261-styles/mlt-style-baseline.css">
+<link rel="stylesheet" href="../../ui-mlt-library/src/mlt261/mlt-lang-en.css">
+<link rel="stylesheet" href="../../ui-mlt-library/src/mlt261-forms/mlt-forms-lang-en.css">
+<link rel="stylesheet" href="lamps-lang-en.css">
+<template id="mlt-modal-plane"><modal-plane class="-lt-screen-events" mlt-click="click-button-close"></modal-plane></template>
+<template id="mlt-modal-center-box">
+	<modal-screen class="-lt-modal-center-box">
+		<modal-head class="-lt-modal-center-box"><header-body></header-body><header-side><button class="button-close" data-i="close" mlt-click></button></header-side></modal-head>
+		<modal-body class="-lt-modal-center-box -ui-scrollable"><view-image></view-image><view-text></view-text></modal-body>
+	</modal-screen>
+</template>
+<template id="mlt-screen-plain">
+	<screen>
+		<screen-head><header-body></header-body></screen-head>
+		<screen-body><view-image></view-image><view-text></view-text><index-list></index-list><view-commands></view-commands></screen-body>
+	</screen>
+</template>
+</head>
+<body>
+<plane><screen class="loading"><screen-body><view-image data-i="connect"></view-image><view-text class="loading"></view-text></screen-body></screen></plane>
+<script src="../../ui-mlt-library/src/mlt261/mlt-check.js"></script>
+<script type="module">
+import { startLamps } from "./lamps.js";
+import { openStandIn } from "./stand-in-service.js";
+// with a real service: startLamps({ url: "/api" })
+startLamps({ url: "/api", createSocket: openStandIn });
+</script>
+</body>
+</html>

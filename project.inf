@@ -1,0 +1,14 @@
+Name: ui-mpa-library
+Title: MPA - connection, session, model and flow library for progressive web applications
+Requires: 
+Provides: \
+	myx/ui-mpa-library \
+	deploy-export:src/mpa261/:raw.githubusercontent.com/myx/web-static-cdn.myx/master/www-root/mpa261 \
+
+Keywords: \
+	web-ui \
+	mpa \
+
+Augments: 
+Suggests: 
+Declares: 

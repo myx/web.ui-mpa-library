@@ -1,0 +1,8 @@
+/* The words of this application. Those of the libraries stand in their own stylesheets. */
+view-text.guest::after { content: "Sign in to see the lamps."; }
+view-text.lamps::after { content: "The lamps of the house."; }
+b.dialog-lamp::before { content: "A new lamp"; }
+label.label-place::before { content: "Where it stands"; }
+button.button-sign-out::after { content: "Sign out"; }
+[data-state="on"]::after { content: "on"; }
+[data-state="off"]::after { content: "off"; }

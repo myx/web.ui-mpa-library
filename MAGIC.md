@@ -1,0 +1,40 @@
+# MAGIC.md — ui-mpa-library
+
+Maintainer notes for this package: what matters when you change the code, and that the code, the help and the docs do not readily tell you. Each entry has a name to cite and states what holds now.
+
+## What goes where
+
+How to use the library is in `README.md`, and in the `README.md` of `src/mpa261`. This file holds what a maintainer must know besides.
+
+- The project belongs to the workspace `util.repository-myx`. Its applications take it from there, and hold no other version of it.
+- The library is one file, `src/mpa261/mpa.js`. It imports nothing and touches no element, and a case of `transport.html` holds it to that. The worker, `src/mpa261/mpa-worker.js`, is a second file, because a browser loads a worker by its own address and only from the host of the page.
+- The line `const APP_FILES = ` of the worker is what a build finds and fills. It stays one line, with that beginning. The names of the caches begin with `<name>-files:` in the worker and in `KeptFiles`, and change in both together.
+- `src/<folder>` is served as it stands. Anything that must not be public stays outside `src`.
+- What draws or needs a style belongs to MLT, in the project `ui-mlt-library`. What knows one service alone belongs to its application, and how that service writes its messages goes into the dialect that the application gives.
+- MPA says a state or a reason by a word. The sentence stands in the language file of MLT or of the application.
+- An application that keeps the file beside its page has an exact copy. A change is made and tested here first, and then copied.
+- The names of keys in the browser, `mlt-browser-key` and `mlt-passkey`, stay as they are. A person whose key stands under another name has to register it again.
+- The design, the contracts and the order of the moves are S118 of the epic `epic-blueprint-20261228T1820Z-mlt-library`.
+- `example/` is the application that a new one starts from, on both libraries. It draws no screen of a state and no control by hand. Where it would have to, the piece is missing in MLT and is built there first. Its page and its script stay under 150 lines, and `example.html` holds it to that.
+
+## The session and its end
+
+- The kept session is a cookie that no script can read. Only the service can drop it, so a sign-out with no connection leaves the mark `signed-out` in the browser.
+- The mark goes by the event `kept` alone, when the cookie was dropped or replaced. The start of a session does not remove it. A next person who keeps no session would otherwise leave the cookie of the one before, and a reload would restore that person.
+- What must happen before a session is restored goes through `startWith`. It has one place, and `PersonSession` takes it.
+- Everything that belongs to a person is dropped at the event `account` of the transport, whatever ended the session.
+
+## Traps
+
+- The tests run in a view that is not on screen, where `requestAnimationFrame` never comes. A test waits by a timer.
+- A new test is run once against a copy with the fault in it, and must fail there: `transport.html?library=<folder>` names the copy.
+- A stand-in that answers where the real service could not hides a fault. The stand-in of `keepSession` fails with no connection, or answers at `fetch`.
+- `test/run-tests.py` and `test/run-page.js` are copies of those of `ui-mlt-library`. A repair of one goes into both.
+- The worker reads its files by `caches.match` with the name of the cache. `caches.open` makes a cache that is missing, so a dropped version would come back empty.
+- A browser that is closed while a waiting version takes over cuts off the clean-up in `activate`. The older files then stay until the next version starts. A version that a damaged file refused leaves an empty cache in the same way.
+- The Browser pane of the Claude desktop app loads no worker script, so `KeptFiles.start()` says `false` there. The WebKit of `run-page.js` runs a worker, and keeps it and its files between two runs at one address.
+
+## Open
+
+- The export to the CDNs is declared in `project.inf`, and no build has run with it. The tree is not published to its repository yet: S102 of the epic.
+- The source of an export line ends with a slash. Without it the build puts the folder inside itself.

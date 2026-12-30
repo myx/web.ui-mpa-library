@@ -4,7 +4,7 @@ Maintainer notes for this package: what matters when you change the code, and th
 
 ## What goes where
 
-How to use the library is in `README.md`, and in the `README.md` of `src/mpa261`. This file holds what a maintainer must know besides.
+`README.md` is for who takes the library up, `docs/` for who builds with it, and this file for who changes it. Each thing is said in one of them. `src/mpa261/README.md` only points to the pages.
 
 - The project belongs to the workspace `util.repository-myx`. Its applications take it from there, and hold no other version of it.
 - The library is one file, `src/mpa261/mpa.js`. It imports nothing and touches no element, and a case of `transport.html` holds it to that. The worker, `src/mpa261/mpa-worker.js`, is a second file, because a browser loads a worker by its own address and only from the host of the page.
@@ -14,8 +14,9 @@ How to use the library is in `README.md`, and in the `README.md` of `src/mpa261`
 - MPA says a state or a reason by a word. The sentence stands in the language file of MLT or of the application.
 - An application that keeps the file beside its page has an exact copy. A change is made and tested here first, and then copied.
 - The names of keys in the browser, `mlt-browser-key` and `mlt-passkey`, stay as they are. A person whose key stands under another name has to register it again.
-- The design, the contracts and the order of the moves are S118 of the epic `epic-blueprint-20261228T1820Z-mlt-library`.
 - `example/` is the application that a new one starts from, on both libraries. It draws no screen of a state and no control by hand. Where it would have to, the piece is missing in MLT and is built there first. Its page and its script stay under 150 lines, and `example.html` holds it to that.
+- A change of what an application sees changes its page of `docs/` in the same work. What is only planned stands in `docs/planned.md` alone.
+- A new test is run once against a copy of the library with the fault in it, and must fail there.
 
 ## The session and its end
 
@@ -36,5 +37,6 @@ How to use the library is in `README.md`, and in the `README.md` of `src/mpa261`
 
 ## Open
 
-- The export to the CDNs is declared in `project.inf`, and no build has run with it. The tree is not published to its repository yet: S102 of the epic.
+- The export to the CDNs is declared in `project.inf`, and no build has run with it.
 - The source of an export line ends with a slash. Without it the build puts the folder inside itself.
+- The plan of the library is S118 of the epic `epic-blueprint-20261228T1820Z-mlt-library`.

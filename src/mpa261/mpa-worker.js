@@ -1,4 +1,4 @@
-// The service worker of an application: it keeps the files of one version in the browser, so the application opens with no connection. See README, "The files, and a new version".
+// The service worker of an application: it keeps the files of one version in the browser, so the application opens with no connection. See docs/browser.md, "The files, and a new version".
 // The build writes the name of the application, the version, and the address and hash of every file into the line below. With none there, the worker keeps nothing.
 const APP_FILES = { name: "", version: "", files: {} };
 const cachePrefix = `${APP_FILES.name}-files:`;

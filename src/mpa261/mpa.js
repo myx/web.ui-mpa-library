@@ -1,4 +1,4 @@
-// What most applications need besides their interface: the connection, the keys of a person and the model. One file, with no import and no element of a page. See README.
+// What most applications need besides their interface: the connection, the keys of a person and the model. One file, with no import and no element of a page. See the pages in docs/.
 
 // The connection: one socket to a service, and nothing of what the service does.
 

@@ -28,7 +28,8 @@ export function startLamps({ url, createSocket }) {
 	transport.addEventListener("account", () => {
 		serviceLists.load({});
 		plane.enter(new ScreenNamed(templates, "guest", { icon: "key", buttons: ["sign-in"] }));
-		signInFlow.open();
+		// it comes again after each break of the connection
+		signInFlow.step === null ? signInFlow.open() : signInFlow.show();
 	});
 	transport.addEventListener("session", ({ detail: sessionData }) => {
 		signInFlow.end();

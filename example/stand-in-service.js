@@ -1,4 +1,4 @@
-// Stands in for the service of the example, inside the page. It speaks the frames of README, "The frame". The code is always 1234.
+// Stands in for the service of the example, inside the page. It speaks the frames of docs/service.md, "The frame". The code is always 1234.
 
 const houseLamps = [{ id: "l1", place: "Hall", state: "on" }, { id: "l2", place: "Kitchen", state: "off" }];
 

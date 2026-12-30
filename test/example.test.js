@@ -90,6 +90,18 @@ const testCases = {
 		assertEqual(shownLamps(), [], "the lamps");
 	},
 
+	async "a break of the connection keeps the step of the sign-in, so the code from the mail still counts"() {
+		await fillBox("address", "ada@example.org", "sign-in");
+		await waitShown(() => exampleNodes("modal-screen label.label-code")[0], "the box of the code");
+		exampleFrame.contentWindow.dispatchEvent(new Event("offline"));
+		await waitShown(() => exampleNodes("screen.offline")[0], "the screen with no connection");
+		exampleFrame.contentWindow.dispatchEvent(new Event("online"));
+		await waitShown(() => exampleNodes("modal-screen label")[0] && !exampleNodes("screen.offline")[0], "a box of the sign-in");
+		assertEqual(exampleNodes("modal-screen label").map((labelNode) => labelNode.className), ["label-code"], "the step after the break");
+		await fillBox("code", "1234", "sign-in");
+		await waitShown(() => shownLamps().length > 1 && exampleNodes("modal-screen").length === 0, "the lamps");
+	},
+
 	async "the page and its script stand in under 150 lines"() {
 		const lineCounts = await Promise.all(["index.html", "lamps.js"].map(async (fileName) => (await (await fetch(`../example/${fileName}`)).text()).trimEnd().split("\n").length));
 		assertEqual(lineCounts.reduce((lineSum, lineCount) => lineSum + lineCount) < 150, true, `the lines ${lineCounts}`);

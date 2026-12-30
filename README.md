@@ -79,4 +79,4 @@ One command runs every test page in the WebKit of macOS, and exits non-zero on a
 python3 test/run-tests.py
 ```
 
-It also takes the pages to run, such as `transport.html`. `example.html` needs `ui-mlt-library` beside this project, and no other page does. With `--serve` it serves the pages for any browser, such as `http://127.0.0.1:8262/ui-mpa-library/test/transport.html`. Each page lists its tests, and its title starts with `PASS` or `FAIL`.
+It also takes the pages to run, such as `transport.html`. With none it checks `src/mpa261/library-files.txt` too, the list of every published file with its hash. `python3 build-library-files.py` writes that list, after any change in `src`. `example.html` needs `ui-mlt-library` beside this project, and no other page does. With `--serve` it serves the pages for any browser, such as `http://127.0.0.1:8262/ui-mpa-library/test/transport.html`. Each page lists its tests, and its title starts with `PASS` or `FAIL`.

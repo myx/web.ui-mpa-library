@@ -17,6 +17,7 @@ Maintainer notes for this package: what matters when you change the code, and th
 - `example/` is the application that a new one starts from, on both libraries. It draws no screen of a state and no control by hand. Where it would have to, the piece is missing in MLT and is built there first. Its page and its script stay under 150 lines, and `example.html` holds it to that.
 - A change of what an application sees changes its page of `docs/` in the same work. What is only planned stands in `docs/planned.md` alone.
 - A new test is run once against a copy of the library with the fault in it, and must fail there.
+- `src/mpa261/library-files.txt` is built by `build-library-files.py` from every file of `src`, and a worker of an application refuses a file that does not fit it. A change in `src` is not done until it has run, after every other build. The whole test run fails on a list that does not fit. The program has a copy in the other library, and a repair of one goes into both.
 
 ## The session and its end
 

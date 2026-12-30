@@ -122,6 +122,8 @@ Nothing has to be compiled: the folder of step 1 is the application, and any hos
 printf 'sha256-%s\n' "$( openssl dgst -sha256 -binary shop.js | openssl base64 -A )"
 ```
 
+The hashes of the libraries need no network and no work: each brings the list of its files, `mlt261/library-files.txt` and `mpa261/library-files.txt`. A line is `sha256-<base64> <folder>/<file>`, and the address of a file is that of the library with this name behind it. Take the lines your application uses. The list is published in the folder of its files, so take both from one version.
+
 - The host sends `.js` as `text/javascript`, `.svg` as `image/svg+xml` and the manifest as `application/manifest+json`, and the page over `https://`.
 - The content security policy names every other host that a script, a style, a picture or the service comes from.
 

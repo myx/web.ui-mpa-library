@@ -108,6 +108,16 @@ const testCases = {
 	},
 
 	"a trail keeps the screens that led here, and Back takes them one by one"() {
+		const longTrail = new ScreenTrail(), passedScreens = Array.from({ length: 40 }, (_unused, screenIndex) => createTrailScreen(`room ${screenIndex}`));
+		passedScreens.slice(1).forEach((openedScreen, screenIndex) => longTrail.enter(openedScreen, longTrail.stepsOn(passedScreens[screenIndex], {})));
+		assertEqual([longTrail.depth, passedScreens.find(({ releaseCount }) => releaseCount === 0).screenName], [39, "room 29"], "a long way keeps its last ten screens in the page, and every step");
+		const backNames = [];
+		while (longTrail.depth > 0) {
+			const { screen: earlierScreen, trailSteps: earlierSteps } = longTrail.lastStep();
+			longTrail.enter(earlierScreen, earlierSteps);
+			backNames.push(earlierScreen.screenName);
+		}
+		assertEqual([backNames.length, backNames.at(-1)], [39, "room 0"], "and Back goes all the way");
 		const screenTrail = new ScreenTrail(), [hallScreen, roofScreen, lastScreen] = ["hall", "roof", "last"].map(createTrailScreen);
 		screenTrail.enter(roofScreen, screenTrail.stepsOn(hallScreen, { place: 30 }));
 		screenTrail.enter(lastScreen, screenTrail.stepsOn(roofScreen, { place: 5 }));

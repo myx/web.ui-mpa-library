@@ -73,6 +73,7 @@ leaveButton.addEventListener("click", () => session.signOut());
 - **A sign-out counts at once, with a connection and without.** `signOut()` answers `true` where the service knows of it, and `false` where that has to wait. Tell the person in the second case.
 - With no connection the session, the screen and the last lists go at once. Only the service can drop the kept session. So the browser keeps the mark `signed-out`, with nothing of the person in it, and the kept session is dropped at the next connection. Nobody is restored before that. The mark goes when the kept session is dropped, or replaced by that of the next person.
 - With a connection the kept session goes first. Where the service refuses that, nobody is signed out, and the caller is told. After that nobody stays signed in here, also where the connection breaks half way.
+- `keptValues` may be left out. The mark then stands under the name of the channel.
 - The other windows of the browser with the same `channelName` and the same person end too, each with its own session. One with no connection leaves at once by `transport.forgetSession()`, and has no token to restore one with on its return.
 - Each end comes as the event `account` of the transport. The application drops there what it holds of the person.
 

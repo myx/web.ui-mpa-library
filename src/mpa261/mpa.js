@@ -942,7 +942,7 @@ export class PersonSession {
 	#ownAccount = null;
 	#askedRole = null;
 
-	constructor({ transport, channelName, keptValues, readAccount }) {
+	constructor({ transport, channelName, keptValues = new KeptValues(`${channelName}.`), readAccount }) {
 		this.#transport = transport;
 		this.#keptValues = keptValues;
 		this.#otherWindows = new BroadcastChannel(channelName);

@@ -41,6 +41,19 @@ const openWindow = (channelName, { roleName, keepAnswer = () => new Response("")
 };
 
 const testCases = {
+	async "an application that names no place for the mark of a sign-out has one of its own, by the name of the channel"() {
+		const channelName = newChannel(), sentFrames = [], ownSocket = { send(messageText) { sentFrames.push(JSON.parse(messageText)); }, close() {} };
+		const transport = new FrameTransport({ url: "/api/no-place", createSocket: () => ownSocket });
+		keepAnswers.set("/api/no-place", () => new Response(""));
+		new KeptValues(`${channelName}.`).set("signed-out", "yes");
+		new PersonSession({ transport, channelName, readAccount: ({ user: signedUser }) => signedUser.account });
+		transport.open();
+		ownSocket.onopen();
+		await nextMessage();
+		assertEqual([sentFrames.map(({ command: commandName }) => commandName), new KeptValues(`${channelName}.`).get("signed-out")], [["restore-session"], undefined], "the first connection, and the mark");
+		transport.close();
+	},
+
 	async "a session starts in the role that the application reads, by a restore and by a sign-in, and no other request has it"() {
 		const ownWindow = openWindow(newChannel(), { roleName: "role:lamps" });
 		ownWindow.connect();

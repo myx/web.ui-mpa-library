@@ -16,6 +16,7 @@ const APP_FILES = { name: "shop", version: "v2", files: { "/": "sha256-…", "/s
 - **A version is taken whole or not at all.** One file that does not match its hash leaves the running version as it is.
 - Only the addresses of the list are answered from the browser, and any other goes to the network. The page is the same whatever its query says. So a sign-in elsewhere returns to an address of the service, which is not in the list.
 - With the line not filled in, the worker keeps nothing.
+- A page whose security policy asks for Trusted Types names the policy of the worker beside that of MLT: `require-trusted-types-for 'script'; trusted-types mlt-chrome mpa-worker`. Without the name `start()` answers `false`.
 
 ```js
 const unsentGuard = new UnsentGuard({ plane, hasUnsent: () => letterField.value !== "" });

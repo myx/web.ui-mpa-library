@@ -132,6 +132,7 @@ shopApp.start();
 | `tellRefusal(error)` | Hears of each refusal. Without it the dialog `error` opens |
 
 - **The parts stand on it by their names:** `transport`, `serviceLists`, `personSession`, `messageRouter`, `keptValues`, `taskRunner`, `unsentGuard`, `viewState`, and where they were asked for `signInFlow`, `addressBook`, `keptFiles` and `installOffer`.
+- The balloons of the plane go with a sign-out.
 - It brings the commands `sign-in`, `sign-out` and `retry`, and with their parts `new-version` and `install`. One of your own under the same name takes its place.
 - **A return of the connection opens nothing.** The rows come anew, and the open screen stays. Another person, or another role, gets the first screen, and an answer for the one before is dropped.
 - Before `personSession.actAs(role)`, ask with `unsentGuard.leave(…)`, because the first screen takes the place of the open one.

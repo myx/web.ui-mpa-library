@@ -31,7 +31,7 @@ const adaSession = { session: "t1", user: { account: "ada" }, lamps: [{ id: "l1"
 
 /** An application on a stand-in plane and service. `tellLog` has what a person would see, in its order. `startAnswer` is what the service says to a start: a session, or nobody. */
 const openApp = async ({ startAnswer = null, answers = {}, answerBox = () => undefined, ...appOptions } = {}) => {
-	const tellLog = [], askedCommands = [], sockets = [], commandTakers = [], serviceState = { startAnswer };
+	const tellLog = [], askedCommands = [], sockets = [], commandTakers = [], serviceState = { startAnswer }, balloonState = { clearCount: 0 };
 	const plane = {
 		view: { takeMessage: () => false },
 		showConnection() {},
@@ -39,6 +39,7 @@ const openApp = async ({ startAnswer = null, answers = {}, answerBox = () => und
 		openDialog: async (dialogId, dialogData) => { tellLog.push(`box ${dialogId}`); return answerBox(dialogId, dialogData); },
 		onCommand: (commandTaker) => commandTakers.push(commandTaker),
 		waitFor() {},
+		clearBalloons: () => { balloonState.clearCount += 1; },
 		command: (commandName) => tellLog.push(`command ${commandName}`)
 	};
 	const tell = (command, argumentData, sequence = 0) => sockets.at(-1).onmessage?.({ data: JSON.stringify({ sequence, command, arguments: argumentData }) });
@@ -71,7 +72,7 @@ const openApp = async ({ startAnswer = null, answers = {}, answerBox = () => und
 	app.start();
 	await settle();
 	return {
-		app, tellLog, askedCommands, serviceState, tell,
+		app, balloonState, tellLog, askedCommands, serviceState, tell,
 		press: async (command, argumentText, commandData) => { commandTakers.forEach((commandTaker) => commandTaker({ detail: { command, target: { dataset: { arg: argumentText } }, data: commandData } })); await settle(); },
 		breakConnection: () => sockets.at(-1).onclose(),
 		returnConnection: async () => { app.transport.open(); await settle(); }
@@ -133,6 +134,14 @@ const testCases = {
 		const { app, tellLog, askedCommands, press } = await openApp({ startAnswer: adaSession });
 		await press("sign-out");
 		assertEqual([tellLog.at(-1), app.serviceLists.all("lamps"), askedCommands.at(-1)], ["guest", [], "invalidate-session"], "after it");
+		app.transport.close();
+	},
+
+	async "a sign-out takes the balloons of that person away, and a start of a session does not"() {
+		const { app, balloonState, press } = await openApp({ startAnswer: adaSession });
+		assertEqual(balloonState.clearCount, 0, "signed in");
+		await press("sign-out");
+		assertEqual(balloonState.clearCount, 1, "signed out");
 		app.transport.close();
 	},
 

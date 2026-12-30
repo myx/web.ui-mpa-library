@@ -292,12 +292,16 @@ def what_the_build_refuses():
         ("a link of a status page that depends on the asked address", {"gone.html": GONE_PAGE + '<a href="help.html">Help</a>'}, {"statusPages": {"404": "gone.html"}}, {}, "help.html"),
         ("a value that no page has a place for", {}, {}, {"values": {"service": "wss://api.example"}}, "service"),
         ("a value whose place is in a comment", {"index.html": '<!doctype html><title>Shop</title><!-- <meta name="service"> --><script type="module" src="shop.js"></script>'}, {}, {"values": {"service": "wss://api.example"}}, "service"),
+        ("a host name in a script", {"parts/cart.js": 'export const cartUrl = "wss://Shop.example/cart";\n'}, {}, {}, "parts/cart.js names the host Shop.example"),
+        ("a host name in a stylesheet", {"shop.css": ".logo { background: url(https://shop.example/logo.svg); }\n"}, {}, {}, "shop.css names the host shop.example"),
         ("a value that is no text", {"index.html": '<!doctype html><title>Shop</title><meta name="side"><script type="module" src="shop.js"></script>'}, {}, {"values": {"side": 1}}, "side"),
         ("a page that is not there", {"index.html": None}, {}, {}, "index.html")):
         buildRun, hostFolder = build_small("refused", fileTexts, settingParts, hostParts)
         check_equal((buildRun.returncode, expectedWord in buildRun.stderr, "Traceback" in buildRun.stderr, os.path.exists(hostFolder)), (1, True, False, False), "%s, %r" % (caseName, buildRun.stderr))
     buildRun, _ = build_small("refused", {"shop.js": 'import "./lib261/index.js";\nfetch(new URL("./i/shop.svg", import.meta.url));\n'})
     check_equal((buildRun.returncode, buildRun.stderr), (0, ""), "an address against the script is right")
+    buildRun, _ = build_small("refused", {"parts/cart.js": 'export const shop = ["my-shop.example", "api.shop.example", "shop.example.org", "shop.examples"];\n'}, {"hosts": {"shop.example": {}, "shop": {}}})
+    check_equal((buildRun.returncode, buildRun.stderr), (0, ""), "another name that holds the one of a host is right, and so is the word that a host with no dot has for a name")
     foreignFolder = os.path.join(workFolder, "foreign/out/shop.example")
     write_text(os.path.join(foreignFolder, "letter.txt"), "mine")
     buildRun, _ = build_small("foreign")

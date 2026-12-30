@@ -115,11 +115,16 @@ def file_of(ownerPath, fileAddress):
     stop_build("%s names %s, which is not there" % (ownerPath, fileAddress))
 
 
+## a name with no dot is a plain word too, so it is not looked for
+HOST_NAME = re.compile(r"(?<![\w.-])(?:%s)(?![\w-]|\.\w)" % "|".join([re.escape(hostName) for hostName in buildSettings["hosts"] if "." in hostName] or ["(?!)"]), re.I)
 ownTexts, usedFolders = {}, set()
 for ownPath, ownName in ownPaths.items():
     addressShape = ADDRESS_SHAPES.get(os.path.splitext(ownPath)[1])
     if addressShape:
         ownTexts[ownName] = ownText = read_bytes(ownPath).decode()
+        hostMatch = not ownPath.endswith(".html") and HOST_NAME.search(ownText)
+        if hostMatch:
+            stop_build("%s names the host %s, and the file is the same for every host. Put the name into the `values` of the host" % (ownPath, hostMatch[0]))
         importPlaces = set()
         for addressMatch in addressShape.finditer(ownText):
             importPlaces.add(addressMatch.end())

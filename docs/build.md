@@ -55,7 +55,7 @@ It compiles nothing and needs nothing but Python 3. For each host it writes:
 ## What it does
 
 - **A version is made of the content.** Its name is a hash of every file, so the same files give the same version, and one changed letter gives another. Nobody writes it.
-- **Every file but three stands in a folder of the version**, such as `v3f09…/shop.js`, and may be kept for ever. The page, the worker and the manifest keep their addresses, with the pictures that the manifest names.
+- **Almost every file stands in a folder of the version**, such as `v3f09…/shop.js`, and may be kept for ever. The page, the pages of a status, the worker and the manifest keep their addresses, with the pictures that the manifest names.
 - **The addresses are rewritten**: those of the page, those of the stylesheets, and those of `import` in the scripts. So `../ui-mlt-library/src/mlt261/index.js` of the source becomes the file of the version, or that of the CDN.
 - **The line `APP_FILES` of the worker is filled** with every file and its hash, see [browser.md](browser.md).
 - A script or a style that the page takes from the CDN gets its hash as `integrity`.
@@ -120,6 +120,7 @@ It ends with one line and writes nothing where:
 - a setting has a name that is not in the tables above.
 - a page of a status is not there, is the first page, or has a link that depends on the asked address.
 - a value is no text, or no page has a `<meta>` of its name.
+- a script or a stylesheet of the application has the name of one of the `hosts` in it, in a comment too. These files are the same for every host, so the name goes into the `values`. A name with no dot, such as `localhost`, is not looked for.
 
 ## To the host
 

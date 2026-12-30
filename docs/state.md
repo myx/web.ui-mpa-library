@@ -89,3 +89,11 @@ transport.addEventListener("account", () => addressBook.close());
 - `keep()` holds the address while a sign-in leaves the page, and `takeKept()` brings it back at the next start. `clear()` takes it off, so that the same one opens again.
 
 `ScreenTrail` holds the screens that led to the open one by a link. The last ten stay in the page, out of sight, whole and with their frames. An older one is taken out by its `release()`, and Back enters it again: its content and typed text are there, a frame loads anew, and a place in a list comes from the state that the application gave. `stepsOn(screen, state)` gives the steps for what the link opens. It sets `isKept` on the screen that is left, and MLT keeps such a screen in the page as a window. Then `enter(screen, steps)` is called with every screen that opens. `lastStep()` says where Back leads. Any other way lets the kept screens go, by their `release()`. Its `depth` is what `BackSteps` of MLT counts.
+
+`screens` gives every screen that the trail holds, the first one first. A search in the page alone misses the ones that were taken out, and with them a form that is half filled in. So an application that looks for typed text looks there too:
+
+```js
+const hasUnsent = () => [document, ...screenTrail.screens].some((shownPart) => hasTypedText(shownPart));
+```
+
+`hasTypedText` is a function of the application. `UnsentGuard` and `Application` take `hasUnsent`, see [browser.md](browser.md#text-that-is-not-sent).

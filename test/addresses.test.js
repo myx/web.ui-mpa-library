@@ -111,6 +111,7 @@ const testCases = {
 		const longTrail = new ScreenTrail(), passedScreens = Array.from({ length: 40 }, (_unused, screenIndex) => createTrailScreen(`room ${screenIndex}`));
 		passedScreens.slice(1).forEach((openedScreen, screenIndex) => longTrail.enter(openedScreen, longTrail.stepsOn(passedScreens[screenIndex], {})));
 		assertEqual([longTrail.depth, passedScreens.find(({ releaseCount }) => releaseCount === 0).screenName], [39, "room 29"], "a long way keeps its last ten screens in the page, and every step");
+		assertEqual(longTrail.screens?.map(({ screenName }) => screenName), passedScreens.slice(0, 39).map(({ screenName }) => screenName), "the held screens, those that left the page too");
 		const backNames = [];
 		while (longTrail.depth > 0) {
 			const { screen: earlierScreen, trailSteps: earlierSteps } = longTrail.lastStep();
@@ -126,7 +127,7 @@ const testCases = {
 		screenTrail.enter(backScreen, trailSteps);
 		assertEqual([backScreen.screenName, backState, screenTrail.depth, hallScreen.releaseCount, roofScreen.releaseCount], ["roof", { place: 5 }, 1, 0, 0], "one step back");
 		screenTrail.enter(lastScreen);
-		assertEqual([screenTrail.depth, hallScreen.releaseCount], [0, 1], "any other way lets the trail go");
+		assertEqual([screenTrail.depth, hallScreen.releaseCount, screenTrail.screens], [0, 1, []], "any other way lets the trail go");
 	}
 };
 

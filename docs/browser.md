@@ -39,7 +39,7 @@ transport.addEventListener("session", () => keptFiles.look());
 
 ## Text that is not sent
 
-`UnsentGuard` keeps what a person typed. `hasUnsent()` is asked at each moment that would lose it.
+`UnsentGuard` keeps what a person typed. `hasUnsent()` is asked at each moment that would lose it. With a `ScreenTrail` it looks at the held screens too, see [state.md](state.md).
 
 | Call | What it does |
 |---|---|

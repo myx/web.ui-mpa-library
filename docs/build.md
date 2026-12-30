@@ -66,6 +66,9 @@ The security policy of the page allows its own host, the CDN and the `service`, 
 
 The `Content-Security-Policy` goes with the page as a header. Written into the page as a `<meta>` it would not say who may frame the page.
 
+- A sign-in provider needs no place in the policy. `ProviderTrip` leaves the page for the service, and the service sends the browser on, so the page loads nothing from the provider.
+- The host of a CDN says itself who may load from it (CORS). This step knows the hosts of one application only, and writes no such list.
+
 ## What it refuses
 
 It ends with one line and writes nothing where:

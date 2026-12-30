@@ -7,7 +7,5 @@ Audience: developers who connect a web application to a service, or who change M
 `build-application.py` is to do more for a host, see [build.md](build.md):
 
 - A page for each status of the server that has something of its own to say.
-- The first setup of a site: its brand, its style and the side of the menu.
-- The origins of the sign-in providers in the security policy, taken from the list of the providers.
-- The list of the hosts that may load the shared files (CORS).
-- A refusal of a script or a stylesheet that has the name of a host in it.
+- Values of a host in its page, such as the address of its service, its brand, its style and the side of the menu. The page is the same for every host today.
+- After that, a refusal of a script or a stylesheet that has the name of one of the hosts in it.

@@ -5,6 +5,7 @@
 import base64
 import functools
 import hashlib
+import html.parser
 import http.server
 import json
 import os
@@ -74,10 +75,32 @@ def read_files(hostFolder, workerName):
     return json.loads(re.search(r"^const APP_FILES = (.*);$", read_text(os.path.join(hostFolder, "www", workerName)), re.M).group(1))
 
 
+## the content of each `<meta>` of a page, by its name, as a browser reads it
+def read_metas(pageText):
+    metaContents = {}
+    pageParser = html.parser.HTMLParser()
+    pageParser.handle_starttag = lambda tagName, tagParts: tagName == "meta" and metaContents.update({dict(tagParts).get("name"): dict(tagParts).get("content")})
+    pageParser.feed(pageText)
+    return metaContents
+
+
 class HostHandler(http.server.SimpleHTTPRequestHandler):
     ## what the policy refused, as the browser tells it
     refusedMatters = []
     hostHeaders = {}
+    statusPages = {}
+
+    ## a host shows the page of a status with the headers of that page
+    def send_error(self, statusCode, *errorParts):
+        if str(int(statusCode)) not in self.statusPages:
+            return super().send_error(statusCode, *errorParts)
+        self.path = self.statusPages[str(int(statusCode))]
+        pageBytes = read_text(self.directory + self.path).encode()
+        self.send_response(statusCode)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(pageBytes)))
+        self.end_headers()
+        self.wfile.write(pageBytes)
 
     def end_headers(self):
         askedName = self.path.split("?")[0].lstrip("/") or "./"
@@ -101,8 +124,8 @@ class HostServer(http.server.ThreadingHTTPServer):
     request_queue_size = 128
 
 
-def start_server(servedFolder, hostHeaders={}):
-    ownHandler = type("OwnHandler", (HostHandler,), {"hostHeaders": hostHeaders, "refusedMatters": []})
+def start_server(servedFolder, hostHeaders={}, statusPages={}):
+    ownHandler = type("OwnHandler", (HostHandler,), {"hostHeaders": hostHeaders, "refusedMatters": [], "statusPages": statusPages})
     hostServer = HostServer(("127.0.0.1", 0), functools.partial(ownHandler, directory=servedFolder))
     threading.Thread(target=hostServer.serve_forever, daemon=True).start()
     return hostServer.server_port, ownHandler.refusedMatters
@@ -124,9 +147,21 @@ document.documentElement.dataset.testResult = areRight.every(Boolean) ? "pass" :
 </script>"""
 
 
-def open_built(hostFolder):
-    write_text(os.path.join(hostFolder, "www", "check.html"), CHECK_PAGE)
-    hostPort, refusedMatters = start_server(os.path.join(hostFolder, "www"), json.loads(read_text(os.path.join(hostFolder, "headers.json"))))
+## An address that is not there, below folders that are not there either.
+STATUS_CHECK_PAGE = """<!doctype html><ul id="testReport"></ul><iframe src="/no/such/address"></iframe><script type="module">
+const shownColour = () => { const logoNode = document.querySelector("iframe").contentDocument?.querySelector(".logo"); return logoNode ? getComputedStyle(logoNode).color : "no page"; };
+for (const lastMoment = Date.now() + 10000 ; shownColour() !== "rgb(1, 2, 3)" && Date.now() < lastMoment ;) { await new Promise((resolve) => setTimeout(resolve, 50)); }
+const isRight = shownColour() === "rgb(1, 2, 3)";
+document.getElementById("testReport").innerHTML = "<li></li>";
+document.querySelector("li").textContent = `${isRight ? "PASS" : "FAIL"} the page of the status stands in its style, ${shownColour()}`;
+document.documentElement.dataset.testResult = isRight ? "pass" : "fail";
+</script>"""
+
+
+def open_built(hostFolder, checkPage=CHECK_PAGE):
+    write_text(os.path.join(hostFolder, "www", "check.html"), checkPage)
+    statusPath = os.path.join(hostFolder, "status-pages.json")
+    hostPort, refusedMatters = start_server(os.path.join(hostFolder, "www"), json.loads(read_text(os.path.join(hostFolder, "headers.json"))), json.loads(read_text(statusPath)) if os.path.isfile(statusPath) else {})
     pageRun = subprocess.run(["osascript", "-l", "JavaScript", os.path.join(testFolder, "run-page.js"), "http://127.0.0.1:%d/check.html" % hostPort], capture_output=True, text=True)
     return pageRun.stdout.splitlines(), refusedMatters
 
@@ -202,6 +237,42 @@ def the_policy_of_a_host():
     check_equal(read_text(os.path.join(hostFolder, "www", read_files(hostFolder, "shop-worker.js")["version"], "parts/cart.js")), 'import { el } from "https://cdn.example/lib261/index.js";\n', "a script names the library at the CDN")
 
 
+GONE_PAGE = '<!doctype html><title>Gone</title><meta name="service"><link rel="manifest" href="shop.webmanifest"><link rel="stylesheet" href="shop.css"><script src="lib261/index.js"></script><p class="logo">Gone</p><a href="/">Shop</a>'
+
+
+def a_page_for_a_status():
+    goneFiles, goneSettings = {"errors/gone.html": GONE_PAGE.replace('="shop', '="../shop').replace('="lib', '="../lib'), "shop.css": ".logo { color: rgb(1, 2, 3); }\n"}, {"statusPages": {"404": "errors/gone.html", "410": "errors/gone.html"}}
+    buildRun, hostFolder = build_small("status", goneFiles, goneSettings)
+    check_equal((buildRun.returncode, buildRun.stderr), (0, ""), "the build")
+    versionName = read_files(hostFolder, "shop-worker.js")["version"]
+    check_equal(re.findall(r'(?:href|src)="([^"]*)"', read_text(os.path.join(hostFolder, "www/errors/gone.html"))), ["/shop.webmanifest", "/%s/shop.css" % versionName, "/%s/lib261/index.js" % versionName, "/"], "its addresses begin at the root of the host")
+    check_equal([fileName for fileName in names_under(os.path.join(hostFolder, "www")) if fileName.endswith("gone.html")], ["errors/gone.html"], "it keeps its address")
+    check_equal([fileAddress for fileAddress in read_files(hostFolder, "shop-worker.js")["files"] if "gone" in fileAddress], [], "the worker does not keep it")
+    check_equal(json.loads(read_text(os.path.join(hostFolder, "status-pages.json"))), {"404": "/errors/gone.html", "410": "/errors/gone.html"}, "what the server is told")
+    hostHeaders = json.loads(read_text(os.path.join(hostFolder, "headers.json")))
+    check_equal(hostHeaders["errors/gone.html"], hostHeaders["index.html"], "it has the headers of the page")
+    pageLines, refusedMatters = open_built(hostFolder, STATUS_CHECK_PAGE)
+    check_equal((pageLines, refusedMatters), (["PASS", "PASS the page of the status stands in its style, rgb(1, 2, 3)"], []), "in the browser")
+    build_small("status", {**goneFiles, "errors/gone.html": goneFiles["errors/gone.html"].replace("Gone", "Away")}, goneSettings)
+    check_equal(read_files(hostFolder, "shop-worker.js")["version"] != versionName, True, "another version with another text of it")
+    build_small("status", goneFiles, goneSettings, {"libraries": "https://cdn.example/"})
+    check_equal(re.findall(r'<script src="([^"]*)" integrity="sha256-', read_text(os.path.join(hostFolder, "www/errors/gone.html"))), ["https://cdn.example/lib261/index.js"], "a script of the CDN has its hash")
+    build_small("status")
+    check_equal(os.path.exists(os.path.join(hostFolder, "status-pages.json")), False, "nothing is told where no page is named")
+
+
+def the_values_of_a_host():
+    metaPage = '<!doctype html><title>Shop</title><meta name="viewport" content="width=device-width"><meta name="service" content="wss://dev.example"><meta content=\'none\' name=\'brand\'><meta name="menu-side"><script type="module" src="shop.js"></script>'
+    hostValues = {"service": "wss://api.example/?a=1&b=2", "brand": "Shop \"North\" <1> \\1", "menu-side": "right"}
+    buildRun, hostFolder = build_small("values", {"index.html": metaPage, "gone.html": GONE_PAGE}, {"statusPages": {"404": "gone.html"}, "hosts": {"shop.example": {"values": hostValues}, "other.example": {}}})
+    check_equal((buildRun.returncode, buildRun.stderr), (0, ""), "the build")
+    check_equal(read_metas(read_text(os.path.join(hostFolder, "www/index.html"))), {"viewport": "width=device-width", **hostValues}, "the page of the host")
+    check_equal(read_metas(read_text(os.path.join(hostFolder, "www/gone.html"))), {"service": hostValues["service"]}, "the page of a status")
+    otherFolder = os.path.join(os.path.dirname(hostFolder), "other.example")
+    check_equal(read_metas(read_text(os.path.join(otherFolder, "www/index.html"))), {"viewport": "width=device-width", "service": "wss://dev.example", "brand": "none", "menu-side": None}, "a host with no values keeps what the page says")
+    check_equal(read_files(hostFolder, "shop-worker.js")["version"] != read_files(otherFolder, "shop-worker.js")["version"], True, "other values are another version")
+
+
 def what_the_build_refuses():
     for caseName, fileTexts, settingParts, hostParts, expectedWord in (
         ("a file that is not there", {"shop.css": ".logo { background: url(i/gone.svg); }"}, {}, {}, "i/gone.svg"),
@@ -214,6 +285,14 @@ def what_the_build_refuses():
         ("a style in the page", {"index.html": '<!doctype html><title>Shop</title><script type="module" src="shop.js"></script><style>a{}</style>'}, {}, {}, "<style>"),
         ("a handler in an element", {"index.html": '<!doctype html><title>Shop</title><script type="module" src="shop.js"></script><button onclick="go()">'}, {}, {}, "onclick"),
         ("a style in an element", {"index.html": '<!doctype html><title>Shop</title><script type="module" src="shop.js"></script><p style="color:red">'}, {}, {}, "style="),
+        ("a page of a status that is not there", {}, {"statusPages": {"404": "gone.html"}}, {}, "gone.html"),
+        ("the first page as that of a status", {}, {"statusPages": {"404": "index.html"}}, {}, "index.html"),
+        ("a status that is no fault", {"gone.html": GONE_PAGE}, {"statusPages": {"200": "gone.html"}}, {}, "200"),
+        ("a script in the page of a status", {"gone.html": GONE_PAGE + "<script>let a;</script>"}, {"statusPages": {"404": "gone.html"}}, {}, "<script>"),
+        ("a link of a status page that depends on the asked address", {"gone.html": GONE_PAGE + '<a href="help.html">Help</a>'}, {"statusPages": {"404": "gone.html"}}, {}, "help.html"),
+        ("a value that no page has a place for", {}, {}, {"values": {"service": "wss://api.example"}}, "service"),
+        ("a value whose place is in a comment", {"index.html": '<!doctype html><title>Shop</title><!-- <meta name="service"> --><script type="module" src="shop.js"></script>'}, {}, {"values": {"service": "wss://api.example"}}, "service"),
+        ("a value that is no text", {"index.html": '<!doctype html><title>Shop</title><meta name="side"><script type="module" src="shop.js"></script>'}, {}, {"values": {"side": 1}}, "side"),
         ("a page that is not there", {"index.html": None}, {}, {}, "index.html")):
         buildRun, hostFolder = build_small("refused", fileTexts, settingParts, hostParts)
         check_equal((buildRun.returncode, expectedWord in buildRun.stderr, "Traceback" in buildRun.stderr, os.path.exists(hostFolder)), (1, True, False, False), "%s, %r" % (caseName, buildRun.stderr))
@@ -227,7 +306,7 @@ def what_the_build_refuses():
 
 shutil.rmtree(workFolder, ignore_errors=True)
 try:
-    for testCase in (what_stands_where, the_version_is_of_the_content, the_policy_of_a_host, what_the_build_refuses, the_example_for_two_hosts, a_policy_that_refuses_is_heard):
+    for testCase in (what_stands_where, the_version_is_of_the_content, the_policy_of_a_host, a_page_for_a_status, the_values_of_a_host, what_the_build_refuses, the_example_for_two_hosts, a_policy_that_refuses_is_heard):
         try:
             testCase()
             reportLines.append("PASS " + testCase.__name__.replace("_", " "))

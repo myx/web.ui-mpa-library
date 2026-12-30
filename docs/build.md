@@ -14,6 +14,7 @@ It compiles nothing and needs nothing but Python 3. For each host it writes:
 |---|---|
 | `built/<host>/www/` | The files to serve |
 | `built/<host>/headers.json` | What the host sends with them, by address |
+| `built/<host>/status-pages.json` | The page of each status, by its address. It is there only where `statusPages` names one |
 
 ## The settings
 
@@ -41,6 +42,7 @@ It compiles nothing and needs nothing but Python 3. For each host it writes:
 | `page`, `worker` | `index.html`, and `<name>-worker.js`. Where the application has no such worker, that of MPA is taken |
 | `libraries` | The folders that hold the folders of the libraries, such as a `src/`. With none it is the folder of the settings file |
 | `leaveOut` | Names that stay out, such as `*.map`. A name that begins with a dot, and `*.md`, stay out always |
+| `statusPages` | The page that the server shows for a status, such as `{ "404": "not-found.html" }`, see [below](#pages-of-a-status) |
 | `hosts` | A name and its settings for each host. `{}` is a host that serves everything itself |
 
 | Setting of a host | What it is |
@@ -48,6 +50,7 @@ It compiles nothing and needs nothing but Python 3. For each host it writes:
 | `libraries` | The address of a CDN that has the libraries. With none they are copied to the host |
 | `service` | The other hosts that the application talks to. Its own host is allowed always |
 | `allow` | More sources by the name of a directive of the policy |
+| `values` | What differs from host to host, such as `{ "service": "wss://api.example" }`, see [below](#values-of-a-host) |
 
 ## What it does
 
@@ -57,6 +60,41 @@ It compiles nothing and needs nothing but Python 3. For each host it writes:
 - **The line `APP_FILES` of the worker is filled** with every file and its hash, see [browser.md](browser.md).
 - A script or a style that the page takes from the CDN gets its hash as `integrity`.
 - Only the libraries that the application names come in, and those that they name.
+
+## Pages of a status
+
+A page of a status is a file of the application, such as `not-found.html`. One page may serve several statuses, from 400 to 599.
+
+- It keeps its address, as the first page does, and has the same headers.
+- The server shows it at the address that was asked for, whatever that is. So its files are named from the root of the host, such as `/v3f09…/shop.css`. The application has to stand at the root of its host for this.
+- Begin a link in it with `/`, such as `<a href="/">`. The build refuses one that depends on the asked address.
+- The worker does not keep it. An address that the worker does not know goes to the server.
+
+`status-pages.json` is for the one who sets up the server:
+
+```json
+{ "404": "/not-found.html" }
+```
+
+The server sends that page with the status itself, and with the headers that `headers.json` has for the page. The build sets up no server.
+
+## Values of a host
+
+Write a `<meta>` for each value into the page. Its `content` is what a host with no such value gets:
+
+```html
+<meta name="service" content="/api">
+```
+
+The build fills it with the value of the host, in the first page and in each page of a status that has it. The application reads it there:
+
+```js
+const serviceUrl = document.querySelector('meta[name="service"]').content;
+```
+
+- A value is a text, and everybody who opens the page can read it. Put no secret there.
+- The value `service` opens nothing in the policy. Name the host of the service under the setting `service` too.
+- Other values give another version, so two hosts with different values have two versions.
 
 ## The policy
 
@@ -75,11 +113,13 @@ It ends with one line and writes nothing where:
 
 - a page, a stylesheet or an `import` names a file that is not there.
 - a file of a library is not the one of its list. Take the folder of one version whole.
-- the page holds a script, a style, or an element with `style="…"` or a handler such as `onclick="…"`. Put it into a file of its own.
+- the page, or a page of a status, holds a script, a style, or an element with `style="…"` or a handler such as `onclick="…"`. Put it into a file of its own.
 - a script names a file against the page, as `fetch("./words.json")`. The files of a version stand in their folder, and the page does not. Write `fetch(new URL("./words.json", import.meta.url))`.
 - the address of a CDN does not begin with `https://` or does not end with `/`. An address of this machine is taken, for a test.
 - the output folder stands inside the folder of the application, or that of a host was made by no build.
 - a setting has a name that is not in the tables above.
+- a page of a status is not there, is the first page, or has a link that depends on the asked address.
+- a value is no text, or no page has a `<meta>` of its name.
 
 ## To the host
 

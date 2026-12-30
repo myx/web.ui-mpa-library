@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 ## build-application.py <settings file> <output folder> -- builds an application for each of its hosts, and compiles nothing. See docs/build.md.
-## Writes `<output folder>/<host>/www`, the files to serve, and `<output folder>/<host>/headers.json`, what the host sends with them. Exits 1 with one line where something does not fit, and has then written nothing.
+## Writes `<output folder>/<host>/www`, the files to serve, `<output folder>/<host>/headers.json`, what the host sends with them, and `status-pages.json` beside it where pages of a status are named. Exits 1 with one line where something does not fit, and has then written nothing.
 
 import base64
 import fnmatch
 import hashlib
+import html
 import json
 import os
 import posixpath
@@ -13,8 +14,8 @@ import shutil
 import sys
 import urllib.parse
 
-SETTING_NAMES = {"name", "folder", "page", "worker", "libraries", "leaveOut", "hosts"}
-HOST_SETTING_NAMES = {"libraries", "service", "allow"}
+SETTING_NAMES = {"name", "folder", "page", "worker", "libraries", "leaveOut", "statusPages", "hosts"}
+HOST_SETTING_NAMES = {"libraries", "service", "allow", "values"}
 ## where a file names another one: the text before the address, and the address
 SCRIPT_ADDRESS = r"""(\b(?:from|import)\s*\(?\s*["'])([^"'\n]+)"""
 ADDRESS_SHAPES = {
@@ -26,6 +27,10 @@ ADDRESS_SHAPES = {
 PAGE_ADDRESS = re.compile(r"""["'`](\.{1,2}/[^"'`\n]+)["'`](?!\s*,\s*import\.meta\.url)""")
 ## what the policy of the page refuses, so that a browser would leave it out with no word on the page
 INLINE_CODE = re.compile(r"""<script\b(?![^>]*\s(?:src=|type=["']application/(?:ld\+)?json))[^>]*>|<style\b[^>]*>|<[a-z][^<>]*?\s((?:on[a-z]+|style)=)""", re.I)
+## a comment is matched first, so a tag inside one is no place for a value
+META_TAG = re.compile(r"""<!--.*?-->|<meta\b(?:[^>"']|"[^"]*"|'[^']*')*>""", re.I | re.S)
+## what a browser reads against the address that was asked for
+ASKED_ADDRESS = re.compile(r"""\s(?:href|src|action|poster)=["'](?![a-z][a-z0-9+.-]*:|[/#"'])([^"']+)""", re.I)
 
 
 def stop_build(faultText):
@@ -81,9 +86,17 @@ for folderPath, innerFolders, fileNames in os.walk(appFolder):
 pagePath = os.path.join(appFolder, pageName)
 if pagePath not in ownPaths:
     stop_build("no page %s" % pagePath)
-inlineMatch = INLINE_CODE.search(re.sub(r"<!--.*?-->", "", read_bytes(pagePath).decode(), flags=re.S))
-if inlineMatch:
-    stop_build("%s holds %s. Put it into a file of its own: the policy allows no code and no style in the page" % (pagePath, inlineMatch[1] or inlineMatch[0]))
+statusPages = buildSettings.get("statusPages", {})
+for statusCode, statusName in statusPages.items():
+    if not re.fullmatch("[45][0-9][0-9]", statusCode):
+        stop_build("statusPages: '%s' is no status of a fault, such as 404" % statusCode)
+    if statusName == pageName or not statusName.endswith(".html") or os.path.join(appFolder, statusName) not in ownPaths:
+        stop_build("statusPages: %s needs an .html file of its own, and %s is none" % (statusCode, statusName))
+shownNames = [pageName, *dict.fromkeys(statusPages.values())]
+for shownName in shownNames:
+    inlineMatch = INLINE_CODE.search(re.sub(r"<!--.*?-->", "", read_bytes(os.path.join(appFolder, shownName)).decode(), flags=re.S))
+    if inlineMatch:
+        stop_build("%s holds %s. Put it into a file of its own: the policy allows no code and no style in the page" % (os.path.join(appFolder, shownName), inlineMatch[1] or inlineMatch[0]))
 
 
 ## The file that an address in another file means: `(isLibrary, name, the query and the hash)`. None for an address of another kind.
@@ -115,7 +128,7 @@ for ownPath, ownName in ownPaths.items():
                 usedFolders.add(namedFile[1].split("/")[0])
         for addressMatch in PAGE_ADDRESS.finditer(ownText) if ownPath.endswith(".js") else []:
             namedPath = os.path.normpath(os.path.join(os.path.dirname(ownPath), re.split(r"[?#]", addressMatch[1])[0]))
-            if addressMatch.end(1) not in importPlaces and (namedPath in libraryNames or ownPaths.get(namedPath, pageName) not in (pageName, workerName)):
+            if addressMatch.end(1) not in importPlaces and (namedPath in libraryNames or ownPaths.get(namedPath, pageName) not in (*shownNames, workerName)):
                 stop_build("%s names %s against the page, which moves. Write new URL(\"%s\", import.meta.url)" % (ownPath, addressMatch[1], addressMatch[1]))
 ## a library may name another one
 waitingFolders = sorted(usedFolders)
@@ -141,6 +154,7 @@ for ownPath, ownName in ownPaths.items():
         namedPictures = re.findall(r'"src"\s*:\s*"([^"]+)"', read_bytes(ownPath).decode())
         stableNames.update(namedFile[1] for namedFile in (file_of(ownPath, pictureAddress) for pictureAddress in namedPictures) if namedFile)
 manifestNames = [stableName for stableName in sorted(stableNames) if stableName.endswith((".webmanifest", "manifest.json"))]
+fixedNames = {*shownNames, workerName, *manifestNames}
 workerPath = os.path.join(appFolder, workerName) if os.path.join(appFolder, workerName) in ownPaths else next((libraryPath for libraryPath, libraryName in libraryNames.items() if libraryName.endswith("/mpa-worker.js")), None)
 if workerPath is None:
     stop_build("no worker %s, and no library with mpa-worker.js" % workerName)
@@ -159,6 +173,10 @@ for hostName, hostSettings in buildSettings["hosts"].items():
     cdnAddress = hostSettings.get("libraries", "")
     if cdnAddress and not re.match(r"(https://|http://(127\.0\.0\.1|localhost)[:/]).*/$", cdnAddress):
         stop_build("%s: the address of the libraries begins with https:// and ends with /, not %s" % (hostName, cdnAddress))
+    hostValues, filledNames = hostSettings.get("values", {}), set()
+    wrongNames = [valueName for valueName, valueText in hostValues.items() if not isinstance(valueText, str)]
+    if wrongNames:
+        stop_build("%s: the value '%s' is no text" % (hostName, wrongNames[0]))
     if os.path.exists(os.path.join(outputFolder, hostName)) and not os.path.isfile(os.path.join(outputFolder, hostName, "headers.json")):
         stop_build("%s is of no build, and stays as it is" % os.path.join(outputFolder, hostName))
 
@@ -169,36 +187,59 @@ for hostName, hostSettings in buildSettings["hosts"].items():
         def move_address(addressMatch):
             textBefore, fileAddress = [matchPart for matchPart in addressMatch.groups() if matchPart is not None]
             namedFile = file_of(ownPath, fileAddress)
-            if namedFile is None or not namedFile[0] and namedFile[1] in (pageName, workerName, *manifestNames):
+            if namedFile is None:
                 return addressMatch[0]
             isLibrary, fileName, addressRest = namedFile
+            isFixed = not isLibrary and fileName in fixedNames
             if isLibrary and cdnAddress:
                 return textBefore + cdnAddress + fileName + addressRest
+            ## the page of a status is shown at any address, so it names its files from the root of the host
+            if ownName in shownNames[1:]:
+                return textBefore + ("/" if isFixed else "/\0/") + fileName + addressRest
+            if isFixed:
+                return addressMatch[0]
             movedAddress = posixpath.relpath("\0/" + fileName, ownPlace or ".")
             return textBefore + (movedAddress if movedAddress.startswith(".") else "./" + movedAddress) + addressRest
 
         return ADDRESS_SHAPES[os.path.splitext(ownName)[1]].sub(move_address, ownTexts[ownName])
 
-    movedFiles = {ownName: move_addresses(ownName).encode() if ownName in ownTexts else read_bytes(ownPath) for ownPath, ownName in ownPaths.items() if ownName not in (pageName, workerName, *manifestNames)}
+    movedFiles = {ownName: move_addresses(ownName).encode() if ownName in ownTexts else read_bytes(ownPath) for ownPath, ownName in ownPaths.items() if ownName not in fixedNames}
     if not cdnAddress:
         movedFiles.update({libraryName: read_bytes(libraryPath) for libraryName, libraryPath in usedLibraryPaths.items()})
-    pageText = move_addresses(pageName)
-    if cdnAddress:
-        ## what the page takes from another host, it takes by its hash
-        def add_integrity(tagMatch):
-            libraryName = tagMatch[2]
-            return tagMatch[0] if libraryName not in libraryHashes or " integrity=" in tagMatch[0] else '%s integrity="%s" crossorigin="anonymous">' % (tagMatch[0][:-1], libraryHashes[libraryName])
 
-        pageText = re.sub(r"""<(link|script)\b[^>]*?["']%s([^"'?#]+)["'][^>]*>""" % re.escape(cdnAddress), add_integrity, pageText)
+    ## what the page takes from another host, it takes by its hash
+    def add_integrity(tagMatch):
+        libraryName = tagMatch[2]
+        return tagMatch[0] if libraryName not in libraryHashes or " integrity=" in tagMatch[0] else '%s integrity="%s" crossorigin="anonymous">' % (tagMatch[0][:-1], libraryHashes[libraryName])
+
+    def fill_value(tagMatch):
+        nameMatch = re.match(r"""<meta\b.*?\sname=(["'])(.*?)\1""", tagMatch[0], re.I | re.S)
+        if not nameMatch or nameMatch[2] not in hostValues:
+            return tagMatch[0]
+        filledNames.add(nameMatch[2])
+        return '<meta content="%s"%s' % (html.escape(hostValues[nameMatch[2]]), re.sub(r"""\scontent=(?:"[^"]*"|'[^']*'|[^\s>]+)""", "", tagMatch[0][5:], flags=re.I))
+
+    pageTexts = {}
+    for shownName in shownNames:
+        shownText = move_addresses(shownName)
+        if cdnAddress:
+            shownText = re.sub(r"""<(link|script)\b[^>]*?["']%s([^"'?#]+)["'][^>]*>""" % re.escape(cdnAddress), add_integrity, shownText)
+        askedMatch = shownName != pageName and ASKED_ADDRESS.search(re.sub(r"<!--.*?-->", "", shownText, flags=re.S))
+        if askedMatch:
+            stop_build("%s names %s, and a page of a status is shown at any address. Begin it with /" % (os.path.join(appFolder, shownName), askedMatch[1]))
+        pageTexts[shownName] = META_TAG.sub(fill_value, shownText)
+    unfilledNames = [valueName for valueName in hostValues if valueName not in filledNames]
+    if unfilledNames:
+        stop_build("%s: no page has a <meta name=\"%s\"> for that value" % (hostName, unfilledNames[0]))
     stableFiles = {stableName: read_bytes(os.path.join(appFolder, stableName)) for stableName in sorted(stableNames - {pageName, workerName})}
     fileHashes = {"./\0/" + fileName: hash_of(fileBytes) for fileName, fileBytes in movedFiles.items()}
     fileHashes.update({"./" + manifestName: hash_of(stableFiles[manifestName]) for manifestName in manifestNames})
     if cdnAddress:
         fileHashes.update({cdnAddress + libraryName: libraryHashes[libraryName] for libraryName in usedLibraryPaths})
-    versionName = "v" + hashlib.sha256("\n".join([pageText, workerText, *("%s %s" % hashRow for hashRow in sorted(fileHashes.items()))]).encode()).hexdigest()[:12]
-    pageBytes = pageText.replace("\0", versionName).encode()
+    versionName = "v" + hashlib.sha256("\n".join([*pageTexts.values(), workerText, *("%s %s" % hashRow for hashRow in sorted(fileHashes.items()))]).encode()).hexdigest()[:12]
+    pageFiles = {shownName: shownText.replace("\0", versionName).encode() for shownName, shownText in pageTexts.items()}
     pageAddress = "./" if pageName == "index.html" else "./" + pageName
-    appFiles = {"name": buildSettings["name"], "version": versionName, "files": {pageAddress: hash_of(pageBytes), **{fileAddress.replace("\0", versionName): fileHash for fileAddress, fileHash in sorted(fileHashes.items())}}}
+    appFiles = {"name": buildSettings["name"], "version": versionName, "files": {pageAddress: hash_of(pageFiles[pageName]), **{fileAddress.replace("\0", versionName): fileHash for fileAddress, fileHash in sorted(fileHashes.items())}}}
 
     ownSources = ["'self'", *([cdnAddress] if cdnAddress else [])]
     pagePolicy = {
@@ -211,13 +252,13 @@ for hostName, hostSettings in buildSettings["hosts"].items():
     headers_with = lambda cacheRule, policyText=None: {"Cache-Control": cacheRule, "X-Content-Type-Options": "nosniff", **({"Content-Security-Policy": policyText} if policyText else {})}
     pageHeaders = headers_with("no-cache", "; ".join("%s %s" % (directiveName, " ".join(sourceList)) for directiveName, sourceList in pagePolicy.items()))
     hostHeaders = {
-        pageAddress: pageHeaders, pageName: pageHeaders,
+        pageAddress: pageHeaders, **{shownName: pageHeaders for shownName in shownNames},
         workerName: headers_with("no-cache", "default-src 'none'; script-src 'self'; connect-src " + " ".join(ownSources)),
         **{manifestName: headers_with("no-cache") for manifestName in manifestNames},
         versionName + "/": headers_with("public, max-age=31536000, immutable")
     }
     builtHosts[hostName] = hostHeaders, {
-        pageName: pageBytes, workerName: re.sub(r"^const APP_FILES = .*;$", lambda lineMatch: "const APP_FILES = %s;" % json.dumps(appFiles), workerText, flags=re.M).encode(),
+        **pageFiles, workerName: re.sub(r"^const APP_FILES = .*;$", lambda lineMatch: "const APP_FILES = %s;" % json.dumps(appFiles), workerText, flags=re.M).encode(),
         **stableFiles, **{versionName + "/" + fileName: fileBytes for fileName, fileBytes in movedFiles.items()}
     }
 
@@ -231,4 +272,7 @@ for hostName, (hostHeaders, servedFiles) in builtHosts.items():
             servedFile.write(servedBytes)
     with open(os.path.join(hostFolder, "headers.json"), "w", encoding="utf-8") as headersFile:
         headersFile.write(json.dumps(hostHeaders, indent="\t") + "\n")
+    if statusPages:
+        with open(os.path.join(hostFolder, "status-pages.json"), "w", encoding="utf-8") as statusFile:
+            statusFile.write(json.dumps({statusCode: "/" + statusName for statusCode, statusName in statusPages.items()}, indent="\t") + "\n")
     print("%s: %d files" % (hostName, len(servedFiles)))

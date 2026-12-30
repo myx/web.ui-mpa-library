@@ -1,0 +1,8 @@
+{
+	"name": "lamps",
+	"libraries": ["../src", "../../ui-mlt-library/src"],
+	"hosts": {
+		"lamps.example": {},
+		"lamps-shared.example": { "libraries": "https://static.myx.nz/", "service": ["wss://api.lamps.example"] }
+	}
+}

@@ -35,8 +35,9 @@ A new kind of key extends `SshKey`. It writes its parts with `packParts`. It giv
 ## The flows, and the sign-in
 
 ```js
+const providerTrip = new ProviderTrip({ visitValues: new KeptValues("shop.", "visit"), addressBook, serviceUrl: "/api", keepTime: "week" });
 const signInFlow = new StepFlow({
-	steps: signInSteps({ transport, keepTime: "week", openKey: async (wayName) => wayName === "key" ? BrowserKey.load() : null, leaveFor: async (wayName) => location.assign(`/api/sign-in/${wayName}`) }),
+	steps: signInSteps({ transport, keepTime: "week", openKey: async (wayName) => wayName === "key" ? BrowserKey.load() : null, leaveFor: (wayName) => providerTrip.leave(wayName) }),
 	firstStep: "ways",
 	showStep: (stepName, flowData) => drawSignIn(stepName, flowData)
 });
@@ -51,13 +52,36 @@ A step is a name with its acts. An act takes the argument and what the flow hold
 |---|---|---|
 | `ways` | `sign-in` with a way, `mail-code` with an address | `email`, after a step back |
 | `code` | `code-sign-in` with the code, `mail-code` for a new one, `back` | `email`, and `isRefused` after a wrong code |
+| `refused`, `expired` | Those of `ways`, and `back` | `wayName`, and `refusedAddress` after a refusal: how a sign-in at a provider ended |
 | `unregistered` | `sign-in` once more, `back` | `keyLine`, the public line of a key that the service does not know, and `wayName` |
 
 - `take(act, argument)` does an act of the step on screen. An answer that comes after another step was shown leads nowhere. A failure is thrown whenever it comes.
 - `step` is the name of the step on screen, or `null` where the flow is over or did not begin. `take` does nothing then.
 - `show()` puts the step on screen again. The event `account` comes again after each break of the connection, and `show()` then keeps what the flow holds, so a code from the mail still counts.
-- `open()` begins with nothing of the time before, and `end()` forgets it all.
+- `open()` begins with nothing of the time before, and `end()` forgets it all. `open(stepName, values)` begins at another step.
 - To replace a step or to add one, name it beside those of the library: `steps: { ...signInSteps(…), ways: { "sign-in": () => ["terms"] }, terms: { agree: () => ["code"] } }`.
+
+### A sign-in at a provider
+
+The page is left for a provider, such as the sign-in of a company, and the browser comes back to it. The service does the exchange with the provider and holds its secrets.
+
+1. `providerTrip.leave(wayName)` opens `<serviceUrl>/sign-in/<way>?keep=<time>`, and the service sends the browser on.
+2. The service sends the browser back to the start of the page. A sign-in that went well needs no more: the session is restored as at any start.
+3. Any other has its result in the address: `?sign-in=expired`, or `?sign-in=refused#ada%40example.org` with the address that the provider proved.
+
+```js
+const tripReturn = providerTrip.takeReturn();
+addressBook.takeKept();
+transport.addEventListener("account", () => {
+	const { resultWord, ...resultValues } = tripReturn ?? {};
+	signInFlow.step === null ? signInFlow.open(resultWord, resultValues) : signInFlow.show();
+});
+```
+
+- `takeReturn()` takes the result off the address, and gives `{ resultWord, wayName, refusedAddress }`, or `null` for any other start. Call it before `takeKept()`.
+- **A refused address is shown only where it is one.** Anybody can write a link with a text in that place, so any other text gives an empty `refusedAddress`.
+- `leave` asks the service first, and is refused as not sent where there is no answer. An installed application would else end on an error page of the browser. `askAlive()` is a request of your own for it.
+- With `Application` all of this is joined. A refusal is also told where somebody is signed in all the same: `showStep("refused", …)` then has `isSignedIn`, and no act.
 
 ## The session
 

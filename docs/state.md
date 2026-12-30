@@ -39,6 +39,38 @@ Audience: developers who connect a web application to a service.
 - A full storage, or one that the browser closes to the page, stops nothing. The values then hold as long as the page.
 - **Keep no secret and no record of the service here.** Any script of the page reads it, and it outlives a sign-out. The last lists have a part of their own that drops them in time, `KeptLists`, see [session.md](session.md).
 
+## What is open and chosen
+
+`ViewState` is one record of the view. The menus and the screens are drawn from it, at its event `change`.
+
+```js
+const viewState = new ViewState({
+	storagePrefix: "shop.view.",
+	viewFields: {
+		modeName: { startValue: "home", valueReach: "browser", clearedNames: ["pickedId"], isShared: true, isAllowed: (modeName) => modes.includes(modeName) },
+		groupId: { startValue: "", valueReach: "window", clearedNames: ["pickedId"], isSteered: true },
+		pickedId: { startValue: null }
+	}
+});
+viewState.addEventListener("change", ({ detail: changedNames }) => changedNames.has("modeName") ? drawAll() : drawList());
+viewState.set({ groupId: "tools" });
+```
+
+| Field option | What it does |
+|---|---|
+| `startValue` | The value at the start, and after a clear. A field that starts with a text holds texts, and is kept as plain text |
+| `valueReach` | Keeps the value for the `browser`, the `window` or the `visit`, as `KeptValues` does. Without it the value lasts as long as the page |
+| `clearedNames` | The fields that go back to their start when this one changes, and those that hang on them |
+| `isAllowed(value)` | Where it says no, the field reads as its start. The value comes back once it is allowed again, as after a change of role |
+| `isShared` | The value stays when the person leaves. Any other goes, also out of the browser |
+| `isSteered` | The service may set it |
+
+- `get(name)` reads a field. `set({ … })` sets one or more, and a value given there is not cleared by another.
+- The event comes once for all the changes of a turn, with the names of the changed fields as a `Set` in its `detail`. The same value again is no change.
+- `startAnew(false)` begins a look at the application as another person: the fields of the person stand at their start, and nothing chosen in the look is kept. `startAnew(true)` ends it, and the own choices stand again. A shared field takes no part in it.
+- With `Application`, `viewFields` is an option, and `viewState` stands on it. `leavePerson()` is called there at a sign-out and before another person.
+- **The service sets a field by `notify-view`**, with the values by their names: `{ "groupId": "tools" }`. A name that is not steered refuses the whole message, and `tellRefusal` hears of it. Do not steer a field whose change takes typed text off the screen: a screen is opened by [`notify-open`](service.md), which waits for the person.
+
 ## Addresses and the way back
 
 ```js

@@ -92,6 +92,23 @@ followCommands(plane, { stop: (sessionId) => transport.ask("stop", { device: ses
 
 `followCommands(plane, actions, tellRefusal)` joins the commands of a plane to what they do. An action gets the argument, the node pressed and the data. Where it gives a promise, the node waits for it. `tellRefusal(error)` hears of each failure once. A name that `actions` does not have is left to another listener.
 
+### A command that asks first
+
+```js
+followCommands(plane, askedCommands(plane, {
+	stop: (lampId, pressedNode, { reason }) => transport.ask("lamp-stop", { lamp: lampId, reason })
+}, {
+	stop: (lampId) => ({ kind: "danger", text: `Stop ${lampId}?`, fields: [{ name: "reason", kind: "text" }] })
+}), tellRefusal);
+```
+
+The second list has the questions, by the name of the command. A question gets the argument, and gives the data of a dialog.
+
+- The dialog is `confirm`, or that of `dialogId`. Its button is the command itself, unless the data has `commands`.
+- The action runs once the person agrees. It gets the values of the fields with the data of the command.
+- **A refusal stands in the box**, and the person may send again. `tellRefusal` hears of it only where the box was closed meanwhile.
+- A closed box does nothing. A question that gives nothing asks nothing, and the action runs at once.
+
 ### The address of a subject
 
 ```js

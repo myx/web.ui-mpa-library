@@ -18,6 +18,8 @@ Maintainer notes for this package: what matters when you change the code, and th
 - A change of what an application sees changes its page of `docs/` in the same work. What is only planned stands in `docs/planned.md` alone.
 - A new test is run once against a copy of the library with the fault in it, and must fail there.
 - `src/mpa261/library-files.txt` is built by `build-library-files.py` from every file of `src`, and a worker of an application refuses a file that does not fit it. A change in `src` is not done until it has run, after every other build. The whole test run fails on a list that does not fit. The program has a copy in the other library, and a repair of one goes into both.
+- `build-application.py` makes an application ready for each host, and `docs/build.md` is its guide. `ADDRESS_SHAPES` says where a file names another one. A new way to name a file is added there, with a case, or the built application asks for an address that is gone.
+- `test/build-application.test.py` runs the build in a process of its own and opens what came out in WebKit with its headers. `BUILD_APPLICATION=<file>` runs it on a copy with a fault in it. `run-tests.py` takes any `*.test.py`: its first line is `PASS` or `FAIL`, then comes a line a case.
 
 ## The session and its end
 
@@ -38,6 +40,6 @@ Maintainer notes for this package: what matters when you change the code, and th
 
 ## Open
 
-- The export to the CDNs is declared in `project.inf`, and no build has run with it.
+- `src/mpa261` stands in the CDN repository `myx/web-static-cdn.myx`, branch `master`, under `www-root`, byte for byte. How it is laid and checked, and which address a page can use, stands in the `MAGIC.md` of `ui-mlt-library`, under "Open". `project.inf` declares the export, and no build has run with it.
 - The source of an export line ends with a slash. Without it the build puts the folder inside itself.
-- The plan of the library is S118 of the epic `epic-blueprint-20261228T1820Z-mlt-library`.
+- The plan of the library is S118 of the epic `epic-blueprint-20261228T1820Z-mlt-library`, and S102 for the way to the CDN.

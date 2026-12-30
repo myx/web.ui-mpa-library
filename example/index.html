@@ -27,11 +27,6 @@
 <body>
 <plane><screen class="loading"><screen-body><view-image data-i="connect"></view-image><view-text class="loading"></view-text></screen-body></screen><noscript><screen class="javascript"><screen-head><header-body>Lamps</header-body></screen-head><screen-body><view-image data-i="warn"></view-image><view-text class="javascript"></view-text></screen-body></screen></noscript></plane>
 <script src="../../ui-mlt-library/src/mlt261/mlt-check.js"></script>
-<script type="module">
-import { startLamps } from "./lamps.js";
-import { openStandIn } from "./stand-in-service.js";
-// with a real service: startLamps({ url: "/api" })
-startLamps({ url: "/api", createSocket: openStandIn });
-</script>
+<script type="module" src="start.js"></script>
 </body>
 </html>

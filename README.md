@@ -10,17 +10,18 @@ Audience: developers who consider MPA for an application, or start with it.
 
 | Part | For |
 |---|---|
+| `Application` | All of it in one call, joined |
 | `FrameTransport` | One WebSocket that comes back by itself, with one answer to each request |
 | `ServiceLists`, `MessageRouter`, `ServiceViews` | The lists of the service, what it pushes, and the views it opens |
-| `TaskRunner`, `followCommands`, `addressCommands` | Reads that drop a late answer, and the commands a person gives |
-| `PersonSession`, `StepFlow`, `signInSteps`, `BrowserKey`, `Passkey` | The sign-in, the session and its end in every window |
+| `TaskRunner`, `followCommands`, `askedCommands`, `addressCommands` | Reads that drop a late answer, the commands a person gives, and those that ask first |
+| `PersonSession`, `StepFlow`, `signInSteps`, `ProviderTrip`, `BrowserKey`, `Passkey` | The sign-in, the session and its end in every window |
 | `PersonOffers` | What the service offers to this person |
 | `ConnectionGuide`, `KeptLists` | What a person sees when the connection breaks, and the last lists for a start with no network |
-| `Model`, `KeptValues` | The records with their changes, and the choices of a person |
+| `Model`, `KeptValues`, `ViewState` | The records with their changes, the choices of a person, and what is open and chosen |
 | `AddressBook`, `ScreenTrail` | Addresses that open a screen, and the way back |
-| `KeptFiles`, `InstallOffer`, `followCount`, `mpa-worker.js` | The files in the browser, a new version, the install and the count on the icon |
+| `KeptFiles`, `InstallOffer`, `UnsentGuard`, `pageCommands`, `followCount`, `mpa-worker.js` | The files in the browser, a new version, typed text that is not lost, the install and the count on the icon |
 
-Take the parts the application needs. Some are given others: `KeptLists`, for instance, works on the transport, the lists and the kept values.
+Begin with `Application`, or take the parts the application needs. Some are given others: `KeptLists`, for instance, works on the transport, the lists and the kept values.
 
 ## A first use
 
@@ -67,6 +68,7 @@ One folder is one version, and its name is the version. A published version is n
 | [docs/session.md](docs/session.md) | The keys, the sign-in, the session, the offers, a broken connection, the last lists |
 | [docs/state.md](docs/state.md) | The model, the kept values, the addresses and the way back |
 | [docs/browser.md](docs/browser.md) | The kept files, a new version, the install and the count |
+| [docs/build.md](docs/build.md) | One step that makes an application ready for each host: version, list of the worker, page, policy |
 | [docs/planned.md](docs/planned.md) | What is to come |
 
 `MAGIC.md` is for those who change the library itself.
@@ -79,4 +81,4 @@ One command runs every test page in the WebKit of macOS, and exits non-zero on a
 python3 test/run-tests.py
 ```
 
-It also takes the pages to run, such as `transport.html`. With none it checks `src/mpa261/library-files.txt` too, the list of every published file with its hash. `python3 build-library-files.py` writes that list, after any change in `src`. `example.html` needs `ui-mlt-library` beside this project, and no other page does. With `--serve` it serves the pages for any browser, such as `http://127.0.0.1:8262/ui-mpa-library/test/transport.html`. Each page lists its tests, and its title starts with `PASS` or `FAIL`.
+It also takes the pages to run, such as `transport.html`. With none it checks `src/mpa261/library-files.txt` too, the list of every published file with its hash. `python3 build-library-files.py` writes that list, after any change in `src`. `example.html` and `build-application.test.py` need `ui-mlt-library` beside this project, and no other test does. With `--serve` it serves the pages for any browser, such as `http://127.0.0.1:8262/ui-mpa-library/test/transport.html`. Each page lists its tests, and its title starts with `PASS` or `FAIL`.

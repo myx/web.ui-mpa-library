@@ -11,7 +11,7 @@ Maintainer notes for this package: what matters when you change the code, and th
 - The line `const APP_FILES = ` of the worker is what a build finds and fills. It stays one line, with that beginning. The names of the caches begin with `<name>-files:` in the worker and in `KeptFiles`, and change in both together.
 - `src/<folder>` is served as it stands. Anything that must not be public stays outside `src`.
 - What draws or needs a style belongs to MLT, in the project `ui-mlt-library`. What knows one service alone belongs to its application, and how that service writes its messages goes into the dialect that the application gives.
-- MPA says a state or a reason by a word. The sentence stands in the language file of MLT or of the application.
+- MPA says a state by a word, and its sentence stands in the language file of MLT or of the application. The `detail` of a `FrameError` is a technical text: the reason the service gave, or a short English one of the library. The dialog `error` shows it folded, under a sentence of the language file.
 - An application that keeps the file beside its page has an exact copy. A change is made and tested here first, and then copied.
 - The names of keys in the browser, `mlt-browser-key` and `mlt-passkey`, stay as they are. A person whose key stands under another name has to register it again.
 - `example/` is the application that a new one starts from, on both libraries. It draws no screen of a state and no control by hand. Where it would have to, the piece is missing in MLT and is built there first. Its page and its script stay under 150 lines, and `example.html` holds it to that.

@@ -51,11 +51,11 @@ Every message, both ways, is `{"sequence": n, "command": "...", "arguments": {..
 | `notice` | The service told of a change | `{ command, arguments }` |
 | `kept` | The service took what `keepSession` asked | `visit`, `week` or `none` |
 
-- `ask` resolves to the reply, and rejects with a `FrameError`. Its `isUnsent` is true only where the service surely did not act. Its `command` is the name of the request, its `detail` the reason, and its `fields` are those of the failure.
+- `ask` resolves to the reply, and rejects with a `FrameError`. Its `isUnsent` is true only where the service surely did not act. Its `command` is the name of the request, its `detail` the reason, and its `fields` are those of the failure. The reason is the text of the service, or a short English one where the library itself found the fault, such as `no answer`.
 - **Nothing is sent later or sent twice.** With no connection, `ask` fails at once. After a break the transport restores the session, and never a request: the person decides whether to act again.
 - A broken connection is opened again after 1 second, then 2, 4 and so on up to 30, each shortened by a random part. The return of the network opens it at once, and so does `open` called again.
 - `startWith(firstStep)` names what has to be done at each connection before the session is restored. `firstStep()` gives a promise, or `null` where there is nothing. `PersonSession` takes this place.
-- `keepSession("visit")` or `keepSession("week")` keeps the session past a reload, and `keepSession("none")` forgets it. It is a `POST` to the address of the service over HTTP, with the time in the header `X-Portal-Keep` and the token as its body. The service answers with a cookie that no script can read, and restores the session from it when `restore-session` brings no token.
+- `keepSession("visit")` or `keepSession("week")` keeps the session past a reload, and `keepSession("none")` forgets it. It is a `POST` to the address of the service over HTTP, with the time in the header `X-Portal-Keep` and the token as its body. With `none` the body is empty. The service answers with a cookie that no script can read, and restores the session from it when `restore-session` brings no token.
 
 | Member | What it does |
 |---|---|

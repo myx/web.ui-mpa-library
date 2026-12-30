@@ -26,6 +26,8 @@ makeButton.addEventListener("click", async () => showKeyLine((await Passkey.crea
 | `sign(namespace, text)` | A promise of the signature of a text |
 | `signInWithKey(transport, key, provider)` | Signs in with a key. `provider` is the name of the way at the service, `key` where it is left out |
 
+`Passkey.load` and `Passkey.create` also take `credentials`, which stands in for `navigator.credentials`, as in a test.
+
 `publicLine` is what the owner of the service registers. Both keys sign in the form of OpenSSH, so a service checks them with `ssh-keygen -Y verify`.
 
 A passkey signs in from the browser it was made in. A reply does not name its public key, so another browser that shares the passkey does not know which line to name.
@@ -80,7 +82,7 @@ transport.addEventListener("account", () => {
 
 - `takeReturn()` takes the result off the address, and gives `{ resultWord, wayName, refusedAddress }`, or `null` for any other start. Call it before `takeKept()`.
 - **A refused address is shown only where it is one.** Anybody can write a link with a text in that place, so any other text gives an empty `refusedAddress`.
-- `leave` asks the service first, and is refused as not sent where there is no answer. An installed application would else end on an error page of the browser. `askAlive()` is a request of your own for it.
+- `leave` asks the service first, and is refused as not sent where there is no answer or one with a status of 500 or more. An installed application would else end on an error page of the browser. `askAlive()` is a request of your own for it. `openPage(address)` leaves in place of `location.assign`.
 - With `Application` all of this is joined. A refusal is also told where somebody is signed in all the same: `showStep("refused", …)` then has `isSignedIn`, and no act.
 
 ## The session
@@ -151,7 +153,7 @@ A start with no connection shows what the person had last, instead of an empty s
 
 | Moment | What happens to the kept lists |
 |---|---|
-| A session starts, its connection is lost, or the page is hidden | They are written, with the time of that moment |
+| A session starts, its connection is lost, or the page is hidden or shown again | They are written, with the time of that moment |
 | A sign-out, in this window or in another, or a session that the service refuses | They go, and so do old ones on screen |
 | Another person signs in | Theirs take the place |
 | The end of the session, `expire` in seconds in `session-data`, or a week where the service names none | They are not shown any more, and go at the next start |

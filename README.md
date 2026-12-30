@@ -62,6 +62,7 @@ One folder is one version, and its name is the version. A published version is n
 
 | Page | What it says |
 |---|---|
+| [docs/application.md](docs/application.md) | From an empty folder to an application: page, manifest, start, build |
 | [docs/service.md](docs/service.md) | The connection, the frames, the requests, the lists and the pushed messages |
 | [docs/session.md](docs/session.md) | The keys, the sign-in, the session, the offers, a broken connection, the last lists |
 | [docs/state.md](docs/state.md) | The model, the kept values, the addresses and the way back |

@@ -45,7 +45,7 @@ Every message, both ways, is `{"sequence": n, "command": "...", "arguments": {..
 
 | Event | When | `detail` |
 |---|---|---|
-| `state` | The connection changed | `offline`, `connecting`, `guest` or `member` |
+| `state` | The connection changed | `offline`, `closed` after `close()`, `connecting`, `guest` or `member` |
 | `session` | A session began, or was restored after a break | The whole model. It replaces the one on screen |
 | `account` | A sign-in is needed | The reason, and the ways to sign in as `providers` |
 | `notice` | The service told of a change | `{ command, arguments }` |
@@ -59,7 +59,7 @@ Every message, both ways, is `{"sequence": n, "command": "...", "arguments": {..
 
 | Member | What it does |
 |---|---|
-| `new FrameTransport({ url, dialect, createSocket, connectTime, replyTime, readRole })` | `url` is the address of the WebSocket. `createSocket(address)` gives another socket, as for a test. `connectTime` and `replyTime` are the milliseconds it waits, 10000 and 130000 by default. `readRole` is in [session.md](session.md) |
+| `new FrameTransport({ url, dialect, createSocket, connectTime, replyTime, readRole, session })` | `url` is the address of the WebSocket. `createSocket(address)` gives another socket, as for a test. `connectTime` and `replyTime` are the milliseconds it waits, 10000 and 130000 by default. `readRole` is in [session.md](session.md). `session` is a session that the application kept itself, to restore at the first connection. Use it only for a service that cannot keep one by `keepSession`: any script of the page can read what the application keeps |
 | `open()`, `close()` | Opens the connection and keeps it, or ends it |
 | `ask(command, arguments)` | Sends one request, and gives a promise of its answer |
 | `state` | The state now, one of those of the event `state` |
@@ -146,6 +146,7 @@ new ServiceViews({
 	transport, router, plane,
 	screens: { order: ({ id }) => showOrder(id) },
 	windows: { site: ({ link }) => showSite(link) },
+	commands: ["find", "refresh"],
 	isBusy: () => plane.view.isTouched,
 	offerView: (view, openNow) => showViewLine(view.name, openNow),
 	tellRefusal: (viewError) => plane.openDialog("error", { detail: viewError.message })
@@ -156,11 +157,12 @@ The service pushes `notify-open` with these arguments, and the view opens:
 
 | Argument | What it is |
 |---|---|
-| `kind` | `screen` or `window`, opened by the application, or `dialog`, opened by the plane by its ID |
+| `kind` | `screen` or `window`, opened by the application, `dialog`, opened by the plane by its ID, or `command`, raised on the plane as if it was pressed |
 | `name` | The name it was registered under |
 | `data` | What its opener gets. For a dialog that is its text, its fields and its commands |
 | `answer` | For a dialog that sends: `{ command, arguments }`. What the person typed goes to that command, with the button pressed as `action`. The `arguments` of the service go along, and no field replaces one of them |
 
 - **A name that nobody registered is told by `tellRefusal`**, and so is a view that fails to open.
+- **The service raises only a command that stands in `commands`.** Leave out each one that removes, sends or pays: a person presses those. The `data` reaches the action as its third argument, and a `text` in it goes into the field of that command.
 - **While `isBusy()` nothing opens by itself**, so a push takes no typed text away. `offerView` shows that something waits, and `openNow()` opens it once. The offer ends with the session.
 - A browser opens a new tab only in the turn of a press. So a window opens inside the page, or by a button.

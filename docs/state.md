@@ -48,7 +48,7 @@ transport.addEventListener("session", () => addressBook.open());
 transport.addEventListener("account", () => addressBook.close());
 ```
 
-- An address is `#<kind>:<text>`. `addressOf(kind, text)` writes a whole one, for a link or a copy button.
+- An address is `#<kind>:<text>`. A kind is made of letters, digits, `_` and `-`. `#<kind>=<text>` is read too, for the addresses that an older service has sent. `addressOf(kind, text)` writes a whole one, for a link or a copy button.
 - `open()` opens what the address names. After that a changed address opens by itself, until `close()`. The option `signal` of the constructor, an `AbortSignal`, ends the listening for good.
 - While nobody is signed in the book is closed. An address that comes then waits, and the sign-in stays on screen.
 - An unknown kind, an empty text or a broken one goes to `openUnknown()`.

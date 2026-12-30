@@ -103,6 +103,7 @@ transport.open();
 | The start | The state `connecting`, where nothing is open yet |
 | A loss while something is open or typed | All of it stays. The plane has the word `offline`, for a line |
 | A loss with nothing open | The state `offline`, once for all the tries that follow |
+| `close()`, for instance while nobody is to be signed in | Nothing opens. The plane has the word `closed`, for which it needs no line |
 | The return | The session is restored and the lists come anew, by the event `session` of the transport |
 
 - `isOccupied()` is asked at each loss, so it answers for that moment.

@@ -31,8 +31,10 @@ const createViews = () => {
 				if (dialogId !== "ask-value") { throw new Error(`no dialog '${dialogId}'`); }
 				stage.dialogData = dialogData;
 				told.push(`dialog ${dialogData.text}`);
-			}
+			},
+			command: (commandName, pressedNode, commandData) => { told.push(`command ${commandName} ${pressedNode} ${JSON.stringify(commandData)}`); return true; }
 		},
+		commands: ["find", "refresh"],
 		screens: { order: ({ id }) => told.push(`screen order ${id}`), broken: () => { throw new Error("not drawn"); } },
 		windows: { site: async ({ link }) => { told.push(`window ${link}`); } },
 		isBusy: () => stage.isBusy,
@@ -53,6 +55,25 @@ const testCases = {
 		push("notify-open", { kind: "dialog", name: "ask-value", data: { text: "Which name?" } });
 		await nextTurn();
 		assertEqual(told, ["screen order 7", "window https://shop.example", "dialog Which name?"], "what opened");
+	},
+
+	async "a command of the list is raised with its data, and any other is told and never raised"() {
+		const { told, push } = createViews();
+		push("notify-open", { kind: "command", name: "find", data: { text: "lamp" } });
+		push("notify-open", { kind: "command", name: "refresh" });
+		push("notify-open", { kind: "command", name: "remove", data: { id: "7" } });
+		await nextTurn();
+		assertEqual(told, ["command find null {\"text\":\"lamp\"}", "command refresh null {}", "refused notify-open: no command 'remove'"], "raised");
+	},
+
+	async "a command waits as a view does while the person is busy"() {
+		const stage = createViews();
+		stage.isBusy = true;
+		stage.push("notify-open", { kind: "command", name: "find", data: { text: "lamp" } });
+		await nextTurn();
+		assertEqual(stage.told, ["offer command find"], "offered");
+		await stage.openNow[0]();
+		assertEqual(stage.told.slice(1), ["command find null {\"text\":\"lamp\"}"], "raised by the press");
 	},
 
 	async "a name that nobody registered is told, whatever its kind"() {

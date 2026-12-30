@@ -34,7 +34,20 @@ const testCases = {
 		stage.lose();
 		stage.connect("account-expected", {});
 		stage.transport.close();
-		assertEqual([stage.openedStates, stage.shownWords], [["connecting"], ["connecting", "member", "offline", "connecting", "guest", "offline"]], "the screen, and the words");
+		assertEqual([stage.openedStates, stage.shownWords], [["connecting"], ["connecting", "member", "offline", "connecting", "guest", "closed"]], "the screen, and the words");
+	},
+
+	"a connection closed on purpose is no loss: it has a word of its own and opens no screen, also between two tries"() {
+		const stage = createGuide();
+		stage.connect("account-expected", {});
+		stage.transport.close();
+		assertEqual([stage.openedStates.splice(0), stage.shownWords.splice(0), stage.transport.state], [["connecting"], ["connecting", "guest", "closed"], "closed"], "closed");
+		stage.connect("account-expected", {});
+		assertEqual([stage.openedStates, stage.connectCount], [[], 2], "opened again");
+		stage.isOccupied = true;
+		stage.lose();
+		stage.transport.close();
+		assertEqual(stage.shownWords, ["connecting", "guest", "offline", "closed"], "closed while it waited for the next try");
 	},
 
 	"a loss leaves what the person reads or types, and opens no screen"() {

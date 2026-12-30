@@ -247,7 +247,15 @@ const testCases = {
 		transport.close();
 		dispatchEvent(new Event("online"));
 		await pause(1100);
-		assertEqual([transport.state, sockets.length], ["offline", 1], "state");
+		assertEqual([transport.state, sockets.length], ["closed", 1], "state");
+	},
+
+	"a session that the application kept itself is the one that is restored"() {
+		const { transport, sockets } = createTransport({ session: "KEPT" });
+		transport.open();
+		sockets[0].onopen();
+		assertEqual(sockets[0].sent.map(({ command, arguments: argumentData }) => [command, argumentData.session]), [["restore-session", "KEPT"]], "sent");
+		transport.close();
 	},
 
 	async "the network's return opens it at once, and its loss closes it"() {

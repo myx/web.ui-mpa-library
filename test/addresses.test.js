@@ -38,6 +38,17 @@ const testCases = {
 		assertEqual(openedPlaces, [`lamp ${oddName}`], "opened");
 	},
 
+	"a kind may have a hyphen, and an equals sign before its text, as older services write their addresses"() {
+		const { addressBook, openedPlaces, end } = createBook();
+		addressBook.registerAddress("lamp-light", (lampText) => { openedPlaces.push(`light ${lampText}`); });
+		for (const addressTail of ["#lamp-light=ab%2Bc=", "#lamp-light:hall", "#lamp=yard"]) {
+			history.replaceState(null, "", startAddress + addressTail);
+			addressBook.open();
+		}
+		end();
+		assertEqual(openedPlaces, ["light ab+c=", "light hall", "lamp yard"], "opened");
+	},
+
 	"with no address the first screen opens, and an unknown kind, an empty text and a broken one are told"() {
 		const { addressBook, openedPlaces, end } = createBook();
 		addressBook.open();

@@ -58,7 +58,7 @@ export class FrameTransport extends EventTarget {
 	#onOnline = () => this.#openSocket();
 	#onOffline = () => this.#loseSocket("the network is gone");
 
-	constructor({ url: serviceUrl, createSocket = (socketUrl) => new WebSocket(socketUrl), dialect: ownDialect = {}, connectTime = 10000, replyTime = 130000, readRole = null }) {
+	constructor({ url: serviceUrl, createSocket = (socketUrl) => new WebSocket(socketUrl), dialect: ownDialect = {}, connectTime = 10000, replyTime = 130000, readRole = null, session: startToken = null }) {
 		super();
 		this.#serviceUrl = new URL(serviceUrl, location.href);
 		this.#serviceUrl.protocol = this.#serviceUrl.protocol.replace("http", "ws");
@@ -67,6 +67,7 @@ export class FrameTransport extends EventTarget {
 		this.#connectTime = connectTime;
 		this.#replyTime = replyTime;
 		this.#readRole = readRole;
+		this.#sessionToken = startToken;
 	}
 
 	get state() {
@@ -181,7 +182,7 @@ export class FrameTransport extends EventTarget {
 		clearTimeout(this.#retryTimer);
 		const pendingEntries = [...this.#pendingRequests.values()];
 		this.#pendingRequests.clear();
-		this.#setState("offline");
+		this.#setState(this.#isWanted ? "offline" : "closed");
 		for (const pendingEntry of pendingEntries) {
 			clearTimeout(pendingEntry.replyTimer);
 			pendingEntry.rejectAnswer(new FrameError(pendingEntry.commandName, reasonText));
@@ -811,10 +812,14 @@ export class ServiceViews {
 	/** The views that were offered and not opened yet. They go with the person they came for. */
 	#offeredViews = new Set();
 
-	constructor({ transport, router, plane, screens = {}, windows = {}, isBusy = () => false, offerView, tellRefusal }) {
+	constructor({ transport, router, plane, screens = {}, windows = {}, commands = [], isBusy = () => false, offerView, tellRefusal }) {
 		const openView = async ({ kind: viewKind, name: viewName, data: viewData = {}, answer: askedAnswer }) => {
 			if (viewKind === "dialog") {
 				await plane.openDialog(viewName, askedAnswer ? { ...viewData, send: (formValues, pressedCommand) => transport.ask(askedAnswer.command, { ...formValues, action: pressedCommand, ...askedAnswer.arguments }) } : viewData);
+				return;
+			}
+			if (viewKind === "command" && commands.includes(viewName)) {
+				plane.command(viewName, null, viewData);
 				return;
 			}
 			const viewOpeners = { screen: screens, window: windows }[viewKind] ?? {};
@@ -865,7 +870,7 @@ export class KeptLists {
 		});
 		transport.addEventListener("account", () => this.#leaveLists());
 		transport.addEventListener("state", ({ detail: stateWord }) => {
-			if (stateWord === "offline") {
+			if (stateWord === "offline" || stateWord === "closed") {
 				this.#keepLists();
 				this.#keptFor = null;
 			}
@@ -902,7 +907,7 @@ export class KeptLists {
 // The break and the return of the connection.
 
 /**
- * Shows a person how the connection stands. The plane hears each state by its word, for a line. A screen opens only where the person has nothing open: `connecting` at the start, `offline` at a loss, once for all the tries that follow.
+ * Shows a person how the connection stands. The plane hears each state by its word, for a line. A screen opens only where the person has nothing open: `connecting` at the start, `offline` at a loss, once for all the tries that follow. A connection that the application closed is no loss.
  * `isOccupied()` says whether something is open or typed, which then stays. `onConnect()` is called each time the service answers after a connection was made, whoever is signed in.
  * `openKept()` may show the last lists in place of `offline`, and says whether it did: that is `open` of `KeptLists`.
  */
@@ -919,7 +924,7 @@ export class ConnectionGuide {
 				this.#isLossShown = false;
 			} else if (stateWord === "connecting") {
 				isStart && !isOccupied() && plane.openState("connecting");
-			} else if (!this.#isLossShown && !isOccupied()) {
+			} else if (stateWord === "offline" && !this.#isLossShown && !isOccupied()) {
 				this.#isLossShown = true;
 				openKept() || plane.openState("offline");
 			}
@@ -1139,7 +1144,7 @@ export class AddressBook {
 		if (openedHash.length < 2) {
 			return this.#openFirst();
 		}
-		const [, addressKind, writtenText] = /^#(\w+):(.+)$/.exec(openedHash) ?? [];
+		const [, addressKind, writtenText] = /^#([\w-]+)[:=](.+)$/.exec(openedHash) ?? [];
 		let addressText;
 		try {
 			addressText = decodeURIComponent(writtenText);

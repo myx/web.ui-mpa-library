@@ -50,6 +50,10 @@ ADDRESS_SHAPES = {
     ".js": re.compile(SCRIPT_ADDRESS),
     ".css": re.compile(r"""(\burl\(\s*["']?|@import\s+["'])([^"')]+)""")
 }
+## a script that takes parts of another one: the default part, the list of the others, and the address
+TAKEN_PARTS = re.compile(r"""^[ \t]*(?:import|export)\s*(?:([\w$]+)\s*,?\s*)?(?:\{([^}]*)\}\s*)?from\s*["']([^"'\n]+)["']""", re.M)
+## what a script exports: a list, all of another script, the default part, or one that it declares. Each word of a `const` is taken for a name, so a form that is not read here stops no build
+EXPORTED_PARTS = re.compile(r"""\bexport\s*(?:\{([^}]*)\}|\*\s*(?:as\s+([\w$]+)|from\s*["']([^"'\n]+)["'])|(default)\b|(?:async\s+)?(?:function\s*\*?|class)\s*([\w$]+)|(?:const|let|var)\b(?=([^;]*)))""")
 ## a browser reads such a text against the page, and the files of a script move away from it
 PAGE_ADDRESS = re.compile(r"""["'`](\.{1,2}/[^"'`\n]+)["'`](?!\s*,\s*import\.meta\.url)""")
 ## what the policy of the page refuses, so that a browser would leave it out with no word on the page
@@ -197,8 +201,8 @@ def file_of(ownerPath, fileAddress):
     stop_build("%s names %s, which is not there" % (ownerPath, fileAddress))
 
 
-## what the site has in place of a file of the application, or beside them, by the name of that file
-siteFiles = {}
+## what the site has in place of a file of the application, or beside them, by the name of that file, and where its pictures come from
+siteFiles, sitePictures = {}, {}
 if siteTexts:
     sourceFolder = os.environ.get("MDSC_SOURCE") or os.path.dirname(settingsPath)
     firstText = shownTexts[pageName]
@@ -218,7 +222,7 @@ if siteTexts:
             if ownName in (markStem + ".svg", "favicon.ico") or ownName.startswith(markStem + "-") and ownName.endswith((".png", ".svg")):
                 sitePath = siteStem + (".ico" if ownName == "favicon.ico" else ownName[len(markStem):])
                 if os.path.isfile(sitePath):
-                    siteFiles[ownName] = read_bytes(sitePath)
+                    siteFiles[ownName], sitePictures[ownName] = read_bytes(sitePath), sitePath
                 elif ownName.endswith(".svg"):
                     print("build-application.py: %s_MARK has no %s beside it, and the logo stands in its place" % (sitePrefix, os.path.basename(sitePath)), file=sys.stderr)
                     siteFiles[ownName] = read_bytes(siteStem + ".svg")
@@ -259,7 +263,7 @@ if siteTexts:
 
 ## a name with no dot is a plain word too, so it is not looked for
 HOST_NAME = re.compile(r"(?<![\w.-])(?:%s)(?![\w-]|\.\w)" % "|".join([re.escape(hostName) for hostName in buildSettings["hosts"] if "." in hostName] or ["(?!)"]), re.I)
-ownTexts, usedFolders = {}, set()
+ownTexts, usedFolders, scriptTexts = {}, set(), {}
 for ownPath, ownName in ownPaths.items():
     addressShape = ADDRESS_SHAPES.get(os.path.splitext(ownPath)[1])
     if addressShape:
@@ -267,6 +271,8 @@ for ownPath, ownName in ownPaths.items():
         hostMatch = not ownPath.endswith(".html") and HOST_NAME.search(ownText)
         if hostMatch:
             stop_build("%s names the host %s, and the file is the same for every host. Put the name into the `values` of the host" % (ownPath, hostMatch[0]))
+        if ownPath.endswith(".js"):
+            scriptTexts[ownPath] = ownText
         importPlaces = set()
         for addressMatch in addressShape.finditer(ownText):
             importPlaces.add(addressMatch.end())
@@ -286,6 +292,8 @@ while waitingFolders:
         if hash_of(libraryBytes) != libraryHashes[libraryName]:
             stop_build("%s is not the file of its list, library-files.txt" % libraryPath)
         addressShape = ADDRESS_SHAPES.get(os.path.splitext(libraryPath)[1])
+        if libraryPath.endswith(".js") and not is_left_out(libraryPath):
+            scriptTexts[libraryPath] = libraryBytes.decode()
         for addressMatch in addressShape.finditer(libraryBytes.decode()) if addressShape and not is_left_out(libraryPath) else []:
             otherFolder = libraryNames.get(os.path.normpath(os.path.join(os.path.dirname(libraryPath), addressMatch[2] or "")), checkedFolder).split("/")[0]
             if otherFolder not in usedFolders:
@@ -293,21 +301,53 @@ while waitingFolders:
                 waitingFolders.append(otherFolder)
 usedLibraryPaths = {libraryName: libraryPath for libraryPath, libraryName in sorted(libraryNames.items()) if libraryName.split("/")[0] in usedFolders and not is_left_out(libraryName)}
 
+path_of = lambda ownerPath, fileAddress: os.path.normpath(os.path.join(os.path.dirname(ownerPath), urllib.parse.unquote(re.split(r"[?#]", fileAddress)[0])))
+## one name that a script does not export, and no browser starts the application
+## the names of a list in braces, on the side of its `as` that is asked for: 0 or -1
+names_in = lambda listText, nameSide: [re.split(r"\s+as\s+", partText.strip())[nameSide] for partText in re.sub(r"//[^\n]*|/\*.*?\*/", " ", listText, flags=re.S).split(",") if partText.strip()]
+exportedNames, passedScripts = {}, {}
+for scriptPath, scriptText in scriptTexts.items():
+    exportedNames[scriptPath], passedScripts[scriptPath] = set(), []
+    for listText, wholeName, passedAddress, defaultName, declaredName, constText in EXPORTED_PARTS.findall(scriptText):
+        exportedNames[scriptPath].update(names_in(listText, -1), filter(None, (wholeName, defaultName, declaredName)), re.findall(r"[\w$]+", constText))
+        if passedAddress:
+            passedScripts[scriptPath].append(path_of(scriptPath, passedAddress))
+for scriptPath, scriptText in scriptTexts.items():
+    for takenMatch in TAKEN_PARTS.finditer(scriptText):
+        ## the script that is named and all that it passes on: the list grows while it is read
+        askedScripts = [path_of(scriptPath, takenMatch[3])]
+        for askedScript in askedScripts:
+            askedScripts += [passedScript for passedScript in passedScripts.get(askedScript, []) if passedScript not in askedScripts]
+        ## a script from elsewhere, such as one of an import map, is not read here
+        if all(askedScript in exportedNames for askedScript in askedScripts):
+            missingNames = [takenName for takenName in (["default"] if takenMatch[1] else []) + names_in(takenMatch[2] or "", 0) if not any(takenName in exportedNames[askedScript] for askedScript in askedScripts)]
+            if missingNames:
+                stop_build("%s takes %s from %s, which exports no such name" % (scriptPath, ", ".join(missingNames), askedScripts[0]))
+
 ## a manifest keeps its address and those of its pictures: a browser asks about an application whose pictures change
 stableNames = {pageName, workerName}
 for ownPath, ownName in ownPaths.items():
     if ownName.endswith((".webmanifest", "/manifest.json")) or ownName == "manifest.json":
         stableNames.add(ownName)
+        try:
+            manifestData = json.loads(read_bytes(ownPath))
+        except ValueError as readError:
+            stop_build("%s: %s" % (ownPath, readError))
         if siteTexts:
-            try:
-                manifestData = json.loads(read_bytes(ownPath))
-            except ValueError as readError:
-                stop_build("%s: %s" % (ownPath, readError))
             if "icons" in manifestData:
                 manifestData["icons"] = [iconData for iconData in manifestData["icons"] if os.path.relpath(os.path.normpath(os.path.join(os.path.dirname(ownPath), iconData["src"])), appFolder) not in goneNames]
             shownParts = {"name": "NAME", "short_name": "SHORT" if "SHORT" in siteTexts else "NAME", "description": "ABOUT", "theme_color": "COLOUR", "background_color": "BACKGROUND", "lang": "LANGUAGE", "id": "IDENTITY"}
             manifestData.update({partName: siteTexts[endingName] for partName, endingName in shownParts.items() if endingName in siteTexts})
             siteFiles[ownName] = (json.dumps(manifestData, indent="\t", ensure_ascii=False) + "\n").encode()
+        ## a browser leaves out a picture of another size than the manifest says, and may then not install the application
+        for pictureData in (*manifestData.get("icons", []), *manifestData.get("screenshots", []), *(iconData for shortcutData in manifestData.get("shortcuts", []) for iconData in shortcutData.get("icons", []))):
+            pictureFile = pictureData["src"].endswith(".png") and "sizes" in pictureData and file_of(ownPath, pictureData["src"])
+            if pictureFile:
+                picturePath = sitePictures.get(pictureFile[1]) or path_of(ownPath, pictureData["src"])
+                pictureHead = read_bytes(picturePath)[:24]
+                pictureSize = "%dx%d" % (int.from_bytes(pictureHead[16:20], "big"), int.from_bytes(pictureHead[20:24], "big")) if pictureHead.startswith(b"\x89PNG\r\n\x1a\n") else "no PNG"
+                if not {pictureSize, "any"} & set(pictureData["sizes"].lower().split()):
+                    stop_build("%s says %s for %s, which is %s" % (ownPath, pictureData["sizes"], picturePath, pictureSize))
         namedPictures = re.findall(r'"src"\s*:\s*"([^"]+)"', (siteFiles.get(ownName) or read_bytes(ownPath)).decode())
         stableNames.update(namedFile[1] for namedFile in (file_of(ownPath, pictureAddress) for pictureAddress in namedPictures) if namedFile)
 manifestNames = [stableName for stableName in sorted(stableNames) if stableName.endswith((".webmanifest", "manifest.json"))]

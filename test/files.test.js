@@ -180,6 +180,21 @@ const testCases = {
 		await keptFiles.look();
 	},
 
+	async "a return to the page looks for a new version, and leaving it does not"() {
+		const { keptFiles, told } = createFiles();
+		await keptFiles.start();
+		try {
+			for (const pageState of ["hidden", "visible"]) {
+				told.length = 0;
+				Object.defineProperty(document, "visibilityState", { configurable: true, value: pageState });
+				document.dispatchEvent(new Event("visibilitychange", { bubbles: true }));
+				assertEqual(told, pageState === "visible" ? ["look"] : [], pageState);
+			}
+		} finally {
+			delete document.visibilityState;
+		}
+	},
+
 	async "the kept files of this application are dropped with their worker, and nothing else"() {
 		const { keptFiles, told, fileCaches } = createFiles({ cacheNames: ["shop-files:v1", "shop-files:v2", "bar-files:v1", "shop-notes"] });
 		await keptFiles.start();

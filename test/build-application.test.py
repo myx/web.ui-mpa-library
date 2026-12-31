@@ -11,6 +11,7 @@ import json
 import os
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import threading
@@ -30,15 +31,21 @@ def check_equal(actualValue, expectedValue, checkedMatter):
         raise AssertionError("%s: expected %r, got %r" % (checkedMatter, expectedValue, actualValue))
 
 
+## a picture is written and read as text too, with its bytes as they are
 def write_text(filePath, fileText):
     os.makedirs(os.path.dirname(filePath), exist_ok=True)
-    with open(filePath, "w", encoding="utf-8") as writtenFile:
+    with open(filePath, "w", encoding="utf-8", errors="surrogateescape", newline="") as writtenFile:
         writtenFile.write(fileText)
 
 
 def read_text(filePath):
-    with open(filePath, encoding="utf-8") as readFile:
+    with open(filePath, encoding="utf-8", errors="surrogateescape", newline="") as readFile:
         return readFile.read()
+
+
+## the head of a PNG, which says its size
+def png_text(pictureWidth, pictureHeight):
+    return (b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR" + struct.pack(">II", pictureWidth, pictureHeight)).decode("utf-8", "surrogateescape")
 
 
 def hash_of(fileBytes):
@@ -397,7 +404,7 @@ def a_site_from_its_variables():
 BRAND_FILES = {
     "index.html": '<!doctype html><html lang="en"><title>Shop</title><meta name="theme-color" content="#111111"><meta name="description" content="All of the Shop"><meta name="apple-mobile-web-app-title" content="Shop"><link rel="manifest" href="shop.webmanifest"><link rel="icon" href="i/shop.svg"><link rel="apple-touch-icon" href="i/shop-180.png"><link rel="stylesheet" href="css/mlt-style-baseline.css"><link rel="stylesheet" href="shop-lang-en.css"><script type="module" src="shop.js"></script><noscript><img class="logo" src="i/shop.svg" alt="Shop"><p id="Shop">The Shop needs JavaScript, says the Shopkeeper</p></noscript>',
     "gone.html": '<!doctype html><html lang="en"><title>Gone - Shop</title><link rel="stylesheet" href="css/mlt-style-baseline.css"><img class="logo" src="i/shop.svg" alt="Shop"><a href="/">Shop</a>',
-    "i/shop.svg": OWN_LOGO.replace("37", "12"), "css/mlt-style-baseline.css": "", "css/mlt-style-soft.css": "", "shop-lang-en.css": "", "shop-lang-de.css": "", "i/shop-180.png": "png", "i/shop-512.png": "png",
+    "i/shop.svg": OWN_LOGO.replace("37", "12"), "css/mlt-style-baseline.css": "", "css/mlt-style-soft.css": "", "shop-lang-en.css": "", "shop-lang-de.css": "", "i/shop-180.png": "png", "i/shop-192.png": png_text(192, 192), "i/shop-512.png": "png",
     "shop.webmanifest": '{ "id": "/shop/", "name": "Shop", "short_name": "Shop", "start_url": "./", "icons": [{ "src": "i/shop-192.png", "sizes": "192x192" }, { "src": "i/shop-512.png" }, { "src": "i/shop.svg" }] }'
 }
 BRAND_VARIABLES = {
@@ -432,7 +439,7 @@ def all_files_from_a_cdn():
 
 
 def the_name_and_the_logo_of_a_site():
-    for fileName, fileText in (("own.svg", OWN_LOGO), ("own-192.png", "own192"), ("own-180.png", "own180")):
+    for fileName, fileText in (("own.svg", OWN_LOGO), ("own-192.png", png_text(192, 192) + "own"), ("own-180.png", "own180")):
         write_text(os.path.join(workFolder, "sources/site/brand", fileName), fileText)
     buildRun, otherFolder = build_small("brand", BRAND_FILES, {"prefix": "SHOP", "statusPages": {"404": "gone.html"}}, {}, BRAND_VARIABLES)
     check_equal((buildRun.returncode, buildRun.stderr), (0, "build-application.py: SHOP_MARK has no own-512.png beside it, and that icon is left out\n"), "the build")
@@ -442,7 +449,7 @@ def the_name_and_the_logo_of_a_site():
     check_equal(read_metas(pageText), {"theme-color": "#0a5CFF", "description": "Lamps, by the piece.", "apple-mobile-web-app-title": "Größe"}, "what the page says of itself")
     check_equal([re.findall(textShape, pageText + goneText) for textShape in ("<title>(.*?)</title>", ' lang="(.*?)"', ' alt="(.*?)"', "<p .*?</p>", "<a .*?</a>")], [["Größe und Co", "Gone - Größe und Co"], ["de", "de"], ["Größe und Co", "Größe und Co"], ['<p id="Shop">The Größe und Co needs JavaScript, says the Shopkeeper</p>'], ['<a href="/">Größe und Co</a>']], "the name, the language, and no other word")
     check_equal(re.findall(r'(?:href|src)="([^"]*)"', pageText), ["shop.webmanifest", "./%s/i/shop.svg" % versionName, "./%s/i/shop-180.png" % versionName, "./%s/css/mlt-style-soft.css" % versionName, "./%s/shop-lang-de.css" % versionName, "./%s/shop.js" % versionName, "./%s/i/shop.svg" % versionName], "the addresses")
-    check_equal([read_text(os.path.join(hostFolder, "www", fileName)) for fileName in ("i/shop.svg", versionName + "/i/shop.svg", "i/shop-192.png", versionName + "/i/shop-180.png")], [OWN_LOGO] * 2 + ["own192", "own180"], "the pictures of the site under the names of the application")
+    check_equal([read_text(os.path.join(hostFolder, "www", fileName)) for fileName in ("i/shop.svg", versionName + "/i/shop.svg", "i/shop-192.png", versionName + "/i/shop-180.png")], [OWN_LOGO] * 2 + [png_text(192, 192) + "own", "own180"], "the pictures of the site under the names of the application")
     check_equal([fileName for fileName in names_under(os.path.join(hostFolder, "www")) if "512" in fileName], [], "no picture of the application is left")
     check_equal(json.loads(read_text(os.path.join(hostFolder, "www/shop.webmanifest"))), {"id": "/shop/", "name": "Größe und Co", "short_name": "Größe", "start_url": "./", "icons": [{"src": "i/shop-192.png", "sizes": "192x192"}, {"src": "i/shop.svg"}], "description": "Lamps, by the piece.", "theme_color": "#0a5CFF", "background_color": "#fafafa", "lang": "de"}, "the manifest")
     check_equal(read_files(hostFolder, "shop-worker.js")["files"]["./shop.webmanifest"], hash_of(read_text(os.path.join(hostFolder, "www/shop.webmanifest")).encode()), "the hash of the manifest as it is served")
@@ -625,6 +632,43 @@ def what_a_site_may_not_say():
         check_equal((buildRun.returncode, expectedWord in buildRun.stderr, "Traceback" in buildRun.stderr, os.path.exists(os.path.dirname(hostFolder))), (1, True, False, False), "%r, %r" % (siteVariables, buildRun.stderr))
 
 
+def a_script_that_names_a_part_that_is_not_there():
+    for caseName, fileTexts, expectedWords in (
+        ("of a library", {"shop.js": 'import { el, noSuchPart } from "./lib261/index.js";\n'}, ("shop.js takes noSuchPart from ", "lib261/index.js")),
+        ("under another name, over lines", {"shop.js": 'import {\n\tel,\n\tcartRow as el2\n} from "./parts/cart.js";\n', "parts/cart.js": "export const el = 1;\n"}, ("shop.js takes cartRow from ", "parts/cart.js")),
+        ("the default one", {"shop.js": 'import cartRow from "./parts/cart.js";\n', "parts/cart.js": "export const cartRow = 1;\n"}, ("shop.js takes default from ", "parts/cart.js")),
+        ("of a script that passes on all of another", {"shop.js": 'import { cartRow } from "./parts/cart.js";\n', "parts/cart.js": 'export * from "./line.js";\n', "parts/line.js": "export const cartLine = 1;\n"}, ("shop.js takes cartRow from ", "parts/cart.js")),
+        ("that is passed on", {"parts/cart.js": 'export { cartRow } from "./line.js";\n', "parts/line.js": "export const cartLine = 1;\n"}, ("parts/cart.js takes cartRow from ", "parts/line.js")),
+        ("between two libraries", {"shop.js": 'import "./lib262/index.js";\n', "lib262/index.js": 'import { noSuchPart } from "../lib261/index.js";\n'}, ("lib262/index.js takes noSuchPart from ", "lib261/index.js"))):
+        buildRun, hostFolder = build_small("no-part", fileTexts)
+        check_equal((buildRun.returncode, [expectedWord in buildRun.stderr for expectedWord in expectedWords], "Traceback" in buildRun.stderr, os.path.exists(hostFolder)), (1, [True, True], False, False), "%s, %r" % (caseName, buildRun.stderr))
+    buildRun, _ = build_small("all-parts", {
+        "shop.js": 'import whole, { one, two, three, five, six, seven, eight, Nine, ten, eleven, cartLine,\n\t// the first, of all\n\tone as other\n} from "./parts/cart.js?a=1";\nimport * as cart from "./parts/cart.js";\nimport { map } from "map-of-the-page";\n',
+        "parts/cart.js": 'const inner = 1;\nexport const one = 1, two = 2;\nexport const { three, four: [five] } = inner;\nexport let six\nexport * from "./line.js"\nexport function seven() {}\nexport async function* eight() {}\nexport class Nine {}\nexport { inner as ten, inner /* the last, of all */ as default };\nexport * as eleven from "./line.js";\n',
+        "parts/line.js": 'export * from "./cart.js";export{cartRow as cartLine};\n'
+    })
+    check_equal((buildRun.returncode, buildRun.stderr), (0, ""), "each way to export")
+
+
+def a_picture_of_another_size():
+    shownIcon = lambda iconSizes: '{ "icons": [{ "src": "i/shop-192.png", "sizes": "%s" }] }' % iconSizes
+    for caseName, pictureText, manifestText, expectedWords in (
+        ("smaller", png_text(144, 144), shownIcon("192x192"), ("192x192", "144x144")),
+        ("not square", png_text(192, 144), shownIcon("192x192"), ("192x192", "192x144")),
+        ("of a shortcut", png_text(48, 48), '{ "shortcuts": [{ "name": "Cart", "icons": [{ "src": "i/shop-192.png", "sizes": "96x96" }] }] }', ("96x96", "48x48")),
+        ("a view of the application", png_text(48, 48), '{ "screenshots": [{ "src": "i/shop-192.png", "sizes": "390x844" }] }', ("390x844", "48x48")),
+        ("no picture", "png", shownIcon("192x192"), ("192x192", "no PNG"))):
+        buildRun, hostFolder = build_small("wrong-size", {"i/shop-192.png": pictureText, "shop.webmanifest": manifestText})
+        check_equal((buildRun.returncode, [expectedWord in buildRun.stderr for expectedWord in ("i/shop-192.png", *expectedWords)], "Traceback" in buildRun.stderr, os.path.exists(hostFolder)), (1, [True] * 3, False, False), "%s, %r" % (caseName, buildRun.stderr))
+    for iconSizes in ("192x192", "96x96 192X192", "any"):
+        buildRun, _ = build_small("right-size", {"i/shop-192.png": png_text(192, 192), "shop.webmanifest": shownIcon(iconSizes)})
+        check_equal((buildRun.returncode, buildRun.stderr), (0, ""), iconSizes)
+    write_text(os.path.join(workFolder, "small-icon/site/own.svg"), OWN_LOGO)
+    write_text(os.path.join(workFolder, "small-icon/site/own-192.png"), png_text(144, 144))
+    buildRun, _ = build_small("small-icon", {"i/shop-192.png": png_text(192, 192), "shop.webmanifest": shownIcon("192x192")}, {"prefix": "SHOP"}, {}, {"SHOP_DOMAIN": "site.example", "SHOP_MARK": "site/own.svg", "MDSC_SOURCE": os.path.join(workFolder, "small-icon")})
+    check_equal((buildRun.returncode, [expectedWord in buildRun.stderr for expectedWord in ("site/own-192.png", "192x192", "144x144")]), (1, [True] * 3), "the icon of a site is named as the site has it, %r" % buildRun.stderr)
+
+
 def what_the_build_refuses():
     for caseName, fileTexts, settingParts, hostParts, expectedWord in (
         ("a file that is not there", {"shop.css": ".logo { background: url(i/gone.svg); }"}, {}, {}, "i/gone.svg"),
@@ -671,7 +715,7 @@ def what_the_build_refuses():
 
 shutil.rmtree(workFolder, ignore_errors=True)
 try:
-    for testCase in (what_stands_where, the_version_is_of_the_content, the_policy_of_a_host, a_page_for_a_status, one_page_for_many_statuses, the_versions_before, one_site_that_is_built_twice, the_values_of_a_host, a_site_from_its_variables, all_files_from_a_cdn, the_name_and_the_logo_of_a_site, the_font_and_the_colours_of_a_site, the_brand_of_a_site, the_files_at_a_fixed_address, the_policy_of_the_application, the_other_drawings_and_the_identity_of_a_site, the_applications_of_a_host, what_a_site_may_not_say, what_the_build_refuses, the_example_for_two_hosts, a_policy_that_refuses_is_heard):
+    for testCase in (what_stands_where, the_version_is_of_the_content, the_policy_of_a_host, a_page_for_a_status, one_page_for_many_statuses, the_versions_before, one_site_that_is_built_twice, the_values_of_a_host, a_site_from_its_variables, all_files_from_a_cdn, the_name_and_the_logo_of_a_site, the_font_and_the_colours_of_a_site, the_brand_of_a_site, the_files_at_a_fixed_address, the_policy_of_the_application, the_other_drawings_and_the_identity_of_a_site, the_applications_of_a_host, what_a_site_may_not_say, a_script_that_names_a_part_that_is_not_there, a_picture_of_another_size, what_the_build_refuses, the_example_for_two_hosts, a_policy_that_refuses_is_heard):
         try:
             testCase()
             reportLines.append("PASS " + testCase.__name__.replace("_", " "))

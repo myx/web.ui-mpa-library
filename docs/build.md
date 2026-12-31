@@ -268,6 +268,8 @@ The `Content-Security-Policy` goes with the page as a header. Written into the p
 It ends with one line and writes nothing where:
 
 - a page, a stylesheet or an `import` names a file that is not there.
+- a script takes a name from another script that does not export it, as when the application is newer than the libraries beside it. The line names both. One such name, and no browser starts the application.
+- a `.png` of the manifest has another size than its `sizes` says, or is no PNG. A browser leaves such an icon out, and may then not install the application. A manifest that is no JSON is refused too.
 - a file of a library is not the one of its list. Take the folder of one version whole.
 - the page, or a page of a status, holds a script, a style, or an element with `style="…"` or a handler such as `onclick="…"`. Put it into a file of its own.
 - a script names a file against the page, as `fetch("./words.json")`. The files of a version stand in their folder, and the page does not. Write `fetch(new URL("./words.json", import.meta.url))`.

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 ## build-application.test.py -- builds the example for two hosts, serves what came out with its headers, and opens it in the WebKit of macOS.
-## Run by run-tests.py. The first line is PASS or FAIL, then comes a line a case. `BUILD_APPLICATION=<file>` runs the cases on another copy of the build.
+## Run by run-tests.py. The first line is PASS or FAIL, then comes a line a case. `BUILD_APPLICATION=<file>` and `PREPARE_APPLICATION=<file>` run the cases on another copy of the build and of its prepare script.
 
 import base64
 import functools
@@ -19,6 +19,7 @@ testFolder = os.path.dirname(os.path.abspath(__file__))
 projectFolder = os.path.dirname(testFolder)
 webFolder = os.path.dirname(projectFolder)
 buildFile = os.environ.get("BUILD_APPLICATION", os.path.join(projectFolder, "build-application.py"))
+prepareFile = os.environ.get("PREPARE_APPLICATION", os.path.join(projectFolder, "host/scripts/prepare-application.txt"))
 ## `*.tmp` is in no repository
 workFolder = os.path.join(testFolder, "build-application.tmp")
 reportLines = []
@@ -379,7 +380,7 @@ def the_name_and_the_logo_of_a_site():
 
 
 def the_font_and_the_colours_of_a_site():
-    for fileName, fileText in (("OFL.txt", "licence"), (".hidden", "x")):
+    for fileName, fileText in (("OFL.txt", "licence"), ("empty.css", ""), (".hidden", "x")):
         write_text(os.path.join(workFolder, "sources/site/own-font", fileName), fileText)
     shutil.copy("/System/Library/Fonts/Supplemental/Arial.ttf", os.path.join(workFolder, "sources/site/own-font/Own-wght.ttf"))
     write_text(os.path.join(workFolder, "tone/styles/saturate-style.awk"), read_text(os.path.join(webFolder, "ui-mlt-library/styles/saturate-style.awk")))
@@ -392,7 +393,7 @@ def the_font_and_the_colours_of_a_site():
     versionName = read_files(hostFolder, "shop-worker.js")["version"]
     versionFolder = os.path.join(hostFolder, "www", versionName)
     check_equal([re.findall(r'<link rel="stylesheet" href="([^"]*)"', read_text(os.path.join(hostFolder, "www", pageName)))[-1] for pageName in ("index.html", "errors/gone.html")], ["./%s/site-font/site-font.css" % versionName, "/%s/site-font/site-font.css" % versionName], "each page takes the font last")
-    check_equal(names_under(os.path.join(versionFolder, "site-font")), ["OFL.txt", "Own-wght.ttf", "site-font.css"], "the folder of the font with its licence")
+    check_equal(names_under(os.path.join(versionFolder, "site-font")), ["OFL.txt", "Own-wght.ttf", "empty.css", "site-font.css"], "the folder of the font with its licence")
     fontText = read_text(os.path.join(versionFolder, "site-font/site-font.css"))
     check_equal(('url("./Own-wght.ttf")' in fontText, '--ui-font: "Site font"' in fontText), (True, True), "the font is named, %r" % fontText)
     check_equal([read_text(os.path.join(versionFolder, "css/mlt-style-%s.css" % lookName)) for lookName in ("baseline", "soft")], [greyStyle, redStyle], "the look of the page is paler, its texts and the other look are not")
@@ -410,6 +411,39 @@ def the_font_and_the_colours_of_a_site():
     for caseName, fileTexts, siteVariables, expectedCode in (("no style in the page", {"index.html": SERVICE_PAGE}, {}, 1), ("the style of a CDN is not of this site", libraryStyle, {"SHOP_LIBRARIES": "https://cdn.example/"}, 1), ("the control: the same style beside the page", libraryStyle, {}, 0)):
         buildRun, _ = build_small("refused-tone", fileTexts, {"prefix": "SHOP"}, {}, {"SHOP_DOMAIN": "site.example", "SHOP_SATURATION": "0", **siteVariables})
         check_equal((buildRun.returncode, "SHOP_SATURATION " in buildRun.stderr, "Traceback" in buildRun.stderr), (expectedCode, expectedCode == 1, False), "%s, %r" % (caseName, buildRun.stderr))
+
+
+## As the prepare stage runs the script: its text on the stdin of bash, in an empty output folder, with the variables of the host alone.
+def the_applications_of_a_host():
+    build_small("host/source", settingParts={"prefix": "SHOP"})
+    sourceFolder, outputFolder = (os.path.join(workFolder, "host", folderName) for folderName in ("source", "output"))
+    shutil.rmtree(os.path.join(sourceFolder, "out"))
+    shutil.copytree(os.path.join(sourceFolder, "shop"), os.path.join(sourceFolder, "stall"))
+    write_text(os.path.join(sourceFolder, "stall/application-build.json"), json.dumps({"name": "shop", "libraries": ["."], "prefix": "STALL", "hosts": {"stall.example": {}}}))
+    write_text(os.path.join(sourceFolder, "other/index.html"), "a page with a build of its own")
+    write_text(os.path.join(sourceFolder, "myx/web/ui-mpa-library/build-application.py"), read_text(buildFile))
+
+    def prepare_host(**hostVariables):
+        shutil.rmtree(outputFolder, ignore_errors=True)
+        os.makedirs(outputFolder)
+        hostRun = subprocess.run(["/bin/bash"], input=read_text(prepareFile), cwd=outputFolder, capture_output=True, text=True, env={"PATH": os.environ["PATH"], "MDSC_SOURCE": sourceFolder, **hostVariables})
+        return hostRun, sorted(os.listdir(outputFolder))
+
+    twoSites = {"SHOP_PAGE": "shop", "SHOP_DOMAIN": "site.example", "SHOP_NAME": "Bücher Co", "STALL_PAGE": "stall", "STALL_DOMAIN": "second.example", "OTHER_PAGE": "other", "OTHER_DOMAIN": "other.example"}
+    hostRun, siteNames = prepare_host(**twoSites)
+    check_equal((hostRun.returncode, hostRun.stderr, siteNames), (0, "", ["second.example", "site.example"]), "two applications, and one that is not built here")
+    check_equal([re.search("<title>(.*?)</title>", read_text(os.path.join(outputFolder, siteName, "www/index.html")))[1] for siteName in siteNames], ["Shop", "Bücher Co"], "each has the variables of its own prefix")
+    hostRun, siteNames = prepare_host(MAN_PAGE="less")
+    check_equal((hostRun.returncode, hostRun.stderr, siteNames), (0, "", []), "a host with no application")
+    for caseName, hostVariables, expectedWords in (
+            ("one DOMAIN for two applications", {"STALL_DOMAIN": "site.example"}, "STALL_DOMAIN is site.example"),
+            ("one prefix for two applications", {"SHOP_PAGE": "shop\nstall"}, "SHOP_PAGE names more than one"),
+            ("the prefix of another application", {"SHOP_PAGE": "stall"}, "SHOP_PAGE names stall"),
+            ("a folder that is not there", {"SHOP_PAGE": "shops"}, "SHOP_PAGE names shops"),
+            ("no DOMAIN", {"SHOP_DOMAIN": ""}, "SHOP_DOMAIN, the host name"),
+            ("a fault that the build finds", {"SHOP_COLOUR": "red"}, "SHOP_PAGE: shop is not built")):
+        hostRun, _ = prepare_host(**{**twoSites, **hostVariables})
+        check_equal((hostRun.returncode, expectedWords in hostRun.stderr), (1, True), "%s, %r" % (caseName, hostRun.stderr))
 
 
 def what_a_site_may_not_say():
@@ -462,7 +496,7 @@ def what_the_build_refuses():
 
 shutil.rmtree(workFolder, ignore_errors=True)
 try:
-    for testCase in (what_stands_where, the_version_is_of_the_content, the_policy_of_a_host, a_page_for_a_status, the_values_of_a_host, a_site_from_its_variables, all_files_from_a_cdn, the_name_and_the_logo_of_a_site, the_font_and_the_colours_of_a_site, what_a_site_may_not_say, what_the_build_refuses, the_example_for_two_hosts, a_policy_that_refuses_is_heard):
+    for testCase in (what_stands_where, the_version_is_of_the_content, the_policy_of_a_host, a_page_for_a_status, the_values_of_a_host, a_site_from_its_variables, all_files_from_a_cdn, the_name_and_the_logo_of_a_site, the_font_and_the_colours_of_a_site, the_applications_of_a_host, what_a_site_may_not_say, what_the_build_refuses, the_example_for_two_hosts, a_policy_that_refuses_is_heard):
         try:
             testCase()
             reportLines.append("PASS " + testCase.__name__.replace("_", " "))

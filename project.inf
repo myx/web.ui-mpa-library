@@ -3,6 +3,8 @@ Title: MPA - connection, session, model and flow library for progressive web app
 Requires: 
 Provides: \
 	myx/ui-mpa-library \
+	image-prepare:sync-source-files:.:host/scripts:web-applications:.none \
+	image-prepare:source-patch-script:.:host/scripts:.:host/scripts/prepare-application.txt \
 	deploy-export:src/mpa261/:raw.githubusercontent.com/myx/web-static-cdn.myx/master/www-root/mpa261 \
 
 Keywords: \

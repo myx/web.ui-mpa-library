@@ -21,6 +21,7 @@ Maintainer notes for this package: what matters when you change the code, and th
 - `build-application.py` makes an application ready for each host, and `docs/build.md` is its guide. `ADDRESS_SHAPES` says where a file names another one. A new way to name a file is added there, with a case, or the built application asks for an address that is gone.
 - A site from its variables becomes one row of `hosts` before anything else of the build runs, so all behind it knows one way alone. The endings are the contract of every interface of the family: one is added in `SITE_SETTINGS` or `SITE_DIRECTIVES`, with a refused case, and in the table of `docs/build.md`, and none changes its meaning.
 - `test/build-application.test.py` runs the build in a process of its own and opens what came out in WebKit with its headers. `BUILD_APPLICATION=<file>` runs it on a copy with a fault in it. `run-tests.py` takes any `*.test.py`: its first line is `PASS` or `FAIL`, then comes a line a case.
+- `host/scripts/prepare-application.txt` runs in the prepare stage as text on the stdin of bash, so it knows no path of its own and finds the build under `$MDSC_SOURCE/myx/web/ui-mpa-library`. It gets every variable of the host, those of other packages too. So a page with no `application-build.json` is passed by in silence. `PREPARE_APPLICATION=<file>` runs its case on a copy with a fault in it.
 
 ## The session and its end
 

@@ -56,9 +56,10 @@ It compiles nothing and needs nothing but Python 3, and `awk` for `SATURATION`. 
 
 ## A site from its variables
 
-An organisation that runs the application on its own host writes no settings file. It says in variables what differs there, and the build reads them from its environment. In a workspace of `myx.distro` they stand in the `project.inf` of the host, and the prepare stage hands them on:
+An organisation that runs the application on its own host writes no settings file. It says in variables what differs there, and the build reads them from its environment. In a workspace of `myx.distro` they stand under `Provides:` in the `project.inf` of the host, and [the prepare stage](#the-prepare-stage-of-a-host) hands them on:
 
 ```
+image-prepare:context-variable:SHOP_PAGE:ensure:shop.example/web-shop \
 image-prepare:context-variable:SHOP_DOMAIN:define:shop.example \
 image-prepare:context-variable:SHOP_SERVICE:define:wss://api.example \
 image-prepare:context-variable:SHOP_IMAGES:ensure:https://photos.example \
@@ -68,6 +69,7 @@ The first part of each name is the `prefix` of the application. The ending means
 
 | Ending | What it says | With none |
 |---|---|---|
+| `PAGE` | The folder of the application among the sources, for the prepare stage. It holds the settings file, `application-build.json` | |
 | `DOMAIN` | The host name of the site. It is needed | |
 | `CDN` | The address of a CDN that has all files of the page, see [below](#files-from-a-cdn) | The host serves them |
 | `LIBRARIES` | The address of a CDN that has the libraries. It counts for them where `CDN` is set too | They stand with the files of the application |
@@ -114,6 +116,23 @@ The build puts them in where the application has its own, in the page, in the pa
 - **Font.** `FONT` is a `.woff2`, `.woff`, `.ttf` or `.otf` file, and its path begins where that of `MARK` does. All files of its folder are served as `site-font/`, so keep nothing there but the font and its licence. Each page gets one more stylesheet that names the font in `--ui-font`. A font that the application sets on an element itself wins over it.
 - **Colours.** The build makes the style of the page paler, under its own name. The other styles stay as they are, and so do texts, pictures and the marks of a state. The program for it is `styles/saturate-style.awk` of `ui-mlt-library`, so one of the `libraries` has to be the `src/` of that project.
 - A style that comes from the CDN of `LIBRARIES` is the same for every site, so `SATURATION` is refused with it.
+
+### The prepare stage of a host
+
+A host of `myx.distro` that requires `myx/ui-mpa-library` gets its applications built when its image is prepared. `host/scripts/prepare-application.txt` does it, and the `project.inf` of this library declares that script. It builds every application that a `PAGE` names, into a folder with the name of the site:
+
+```
+web-applications/shop.example/www/
+web-applications/shop.example/headers.json
+```
+
+The host then says where those files go, such as `image-install:deploy-sync-files:web-applications:/usr/local/www/applications`. Setting up its web server is the work of its own install step.
+
+- Give `PAGE` with `ensure`. Two applications with one prefix then show, and the prepare stops. With `define` the later one wins without a word.
+- The prepare stops too where two applications have one `DOMAIN`, where a folder or a `DOMAIN` is missing, where the settings file has another `prefix`, and at any fault that the build finds. Nothing reaches the host then.
+- An install step reads variables of its own stage, so `DOMAIN` stands in both. Let that step take the folder with the name of its `DOMAIN`, and stop where there is none. So two names that differ are found.
+- A `PAGE` whose folder has no `application-build.json` has a build of its own, and is left alone.
+- The sources need this library, and `ui-mlt-library` where the application names it.
 
 ## What it does
 

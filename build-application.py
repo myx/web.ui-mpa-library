@@ -15,14 +15,15 @@ import sys
 import urllib.parse
 
 SETTING_NAMES = {"name", "folder", "page", "worker", "libraries", "leaveOut", "statusPages", "prefix", "hosts"}
-HOST_SETTING_NAMES = {"libraries", "service", "allow", "values"}
+HOST_SETTING_NAMES = {"cdn", "libraries", "service", "allow", "values"}
 ## what a site says in `<prefix>_<ending>`: the shape of a value, and that shape in words. PAGE is for the one who starts the build
 SITE_ORIGIN = r"https://[a-z0-9]([a-z0-9.-]*[a-z0-9])?(:[0-9]+)?"
+SITE_FOLDER = (SITE_ORIGIN + r"/([A-Za-z0-9._~/-]*/)?", "an address that begins with https:// and ends with /")
 SITE_TEXT, SITE_COLOUR = r"""[^|&<>"'\\\x00-\x1f\x7f]{1,%d}""", ("#[0-9A-Fa-f]{6}", "# and six hex digits")
 SITE_SETTINGS = {
     "PAGE": (".*", ""),
     "DOMAIN": (r"[a-z0-9]([a-z0-9.-]*[a-z0-9])?", "a host name in small letters"),
-    "LIBRARIES": (SITE_ORIGIN + r"/([A-Za-z0-9._~/-]*/)?", "an address that begins with https:// and ends with /"),
+    "CDN": SITE_FOLDER, "LIBRARIES": SITE_FOLDER,
     "SERVICE": (SITE_ORIGIN.replace("https", "(https|wss)", 1) + r"(/\S*)?", "an address that begins with https:// or wss://"),
     **{endingName: (SITE_TEXT % mostLetters, "one line of at most %d letters with none of | & < > \" ' \\" % mostLetters) for endingName, mostLetters in (("NAME", 40), ("SHORT", 12), ("ABOUT", 200))},
     "COLOUR": SITE_COLOUR, "BACKGROUND": SITE_COLOUR,
@@ -92,7 +93,7 @@ if "DOMAIN" in siteTexts:
             stop_build("%s_%s is %s, not %s" % (sitePrefix, endingName, SITE_SETTINGS[endingName][1], siteText))
     serviceAddress = siteTexts.get("SERVICE")
     buildSettings["hosts"] = {siteTexts["DOMAIN"]: {
-        "libraries": siteTexts.get("LIBRARIES", ""), "allow": siteSources,
+        "cdn": siteTexts.get("CDN", ""), "libraries": siteTexts.get("LIBRARIES", ""), "allow": siteSources,
         **({"service": ["/".join(serviceAddress.split("/")[:3])], "values": {"service": serviceAddress}} if serviceAddress else {})
     }}
 elif siteTexts or not buildSettings.get("hosts"):
@@ -262,17 +263,19 @@ if len(re.findall(r"^const APP_FILES = .*;$", workerText, re.M)) != 1:
 
 ## every host is made whole before the first file is written
 builtHosts = {}
+siteMetas = {metaName: siteTexts[endingName] for metaName, endingName in (("application-name", "NAME"), ("apple-mobile-web-app-title", "SHORT" if "SHORT" in siteTexts else "NAME"), ("description", "ABOUT"), ("theme-color", "COLOUR")) if endingName in siteTexts}
 for hostName, hostSettings in buildSettings["hosts"].items():
     if not re.fullmatch(r"[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?", hostName) or ".." in hostName:
         stop_build("'%s' is no name of a host" % hostName)
     unknownNames = [settingName for settingName in hostSettings if settingName not in HOST_SETTING_NAMES]
     if unknownNames:
         stop_build("%s: no setting '%s' of a host is known" % (hostName, unknownNames[0]))
-    cdnAddress = hostSettings.get("libraries", "")
-    if cdnAddress and not re.match(r"(https://|http://(127\.0\.0\.1|localhost)[:/]).*/$", cdnAddress):
-        stop_build("%s: the address of the libraries begins with https:// and ends with /, not %s" % (hostName, cdnAddress))
-    hostValues, filledNames = hostSettings.get("values", {}), set()
-    siteMetas = {metaName: siteTexts[endingName] for metaName, endingName in (("application-name", "NAME"), ("apple-mobile-web-app-title", "SHORT" if "SHORT" in siteTexts else "NAME"), ("description", "ABOUT"), ("theme-color", "COLOUR")) if endingName in siteTexts}
+    cdnAddress, libraryAddress = (hostSettings.get(settingName, "") for settingName in ("cdn", "libraries"))
+    awayAddresses = list(dict.fromkeys(filter(None, (cdnAddress, libraryAddress))))
+    wrongAddresses = [awayAddress for awayAddress in awayAddresses if not re.match(r"(https://|http://(127\.0\.0\.1|localhost)[:/]).*/$", awayAddress)]
+    if wrongAddresses:
+        stop_build("%s: the address of a CDN begins with https:// and ends with /, not %s" % (hostName, wrongAddresses[0]))
+    hostValues, filledNames = {**siteMetas, **hostSettings.get("values", {})}, set()
     wrongNames = [valueName for valueName, valueText in hostValues.items() if not isinstance(valueText, str)]
     if wrongNames:
         stop_build("%s: the value '%s' is no text" % (hostName, wrongNames[0]))
@@ -290,8 +293,11 @@ for hostName, hostSettings in buildSettings["hosts"].items():
                 return addressMatch[0]
             isLibrary, fileName, addressRest = namedFile
             isFixed = not isLibrary and fileName in fixedNames
-            if isLibrary and cdnAddress:
-                return textBefore + cdnAddress + fileName + addressRest
+            if isLibrary and libraryAddress:
+                return textBefore + libraryAddress + fileName + addressRest
+            ## the files of a version stand together, so only a page has to say where
+            if cdnAddress and ownName in shownNames and not isFixed:
+                return textBefore + cdnAddress + "\0/" + fileName + addressRest
             ## the page of a status is shown at any address, so it names its files from the root of the host
             if ownName in shownNames[1:]:
                 return textBefore + ("/" if isFixed else "/\0/") + fileName + addressRest
@@ -303,44 +309,41 @@ for hostName, hostSettings in buildSettings["hosts"].items():
         return ADDRESS_SHAPES[os.path.splitext(ownName)[1]].sub(move_address, ownTexts[ownName])
 
     movedFiles = {ownName: move_addresses(ownName).encode() if ownName in ownTexts else siteFiles.get(ownName) or read_bytes(ownPath) for ownPath, ownName in ownPaths.items() if ownName not in fixedNames}
-    if not cdnAddress:
+    if not libraryAddress:
         movedFiles.update({libraryName: read_bytes(libraryPath) for libraryName, libraryPath in usedLibraryPaths.items()})
+    stableFiles = {stableName: siteFiles.get(stableName) or read_bytes(os.path.join(appFolder, stableName)) for stableName in sorted(stableNames - {pageName, workerName})}
+    fileHashes = {(cdnAddress or "./") + "\0/" + fileName: hash_of(fileBytes) for fileName, fileBytes in movedFiles.items()}
+    fileHashes.update({"./" + manifestName: hash_of(stableFiles[manifestName]) for manifestName in manifestNames})
+    if libraryAddress:
+        fileHashes.update({libraryAddress + libraryName: libraryHashes[libraryName] for libraryName in usedLibraryPaths})
 
     ## what the page takes from another host, it takes by its hash
     def add_integrity(tagMatch):
-        libraryName = tagMatch[2]
-        return tagMatch[0] if libraryName not in libraryHashes or " integrity=" in tagMatch[0] else '%s integrity="%s" crossorigin="anonymous">' % (tagMatch[0][:-1], libraryHashes[libraryName])
+        return tagMatch[0] if tagMatch[1] not in fileHashes or " integrity=" in tagMatch[0] else '%s integrity="%s" crossorigin="anonymous">' % (tagMatch[0][:-1], fileHashes[tagMatch[1]])
 
     def fill_value(tagMatch):
         nameMatch = re.match(r"""<meta\b.*?\sname=(["'])(.*?)\1""", tagMatch[0], re.I | re.S)
-        if not nameMatch or nameMatch[2] not in {**siteMetas, **hostValues}:
+        if not nameMatch or nameMatch[2] not in hostValues:
             return tagMatch[0]
         filledNames.add(nameMatch[2])
-        return '<meta content="%s"%s' % (html.escape({**siteMetas, **hostValues}[nameMatch[2]]), re.sub(r"""\scontent=(?:"[^"]*"|'[^']*'|[^\s>]+)""", "", tagMatch[0][5:], flags=re.I))
+        return '<meta content="%s"%s' % (html.escape(hostValues[nameMatch[2]]), re.sub(r"""\scontent=(?:"[^"]*"|'[^']*'|[^\s>]+)""", "", tagMatch[0][5:], flags=re.I))
 
     pageTexts = {}
     for shownName in shownNames:
-        shownText = move_addresses(shownName)
-        if cdnAddress:
-            shownText = re.sub(r"""<(link|script)\b[^>]*?["']%s([^"'?#]+)["'][^>]*>""" % re.escape(cdnAddress), add_integrity, shownText)
+        shownText = re.sub(r"""<(?:link|script)\b[^>]*?\s(?:href|src)=["'](https?://[^"'?#]+)["'][^>]*>""", add_integrity, move_addresses(shownName))
         askedMatch = shownName != pageName and ASKED_ADDRESS.search(re.sub(r"<!--.*?-->", "", shownText, flags=re.S))
         if askedMatch:
             stop_build("%s names %s, and a page of a status is shown at any address. Begin it with /" % (os.path.join(appFolder, shownName), askedMatch[1]))
         pageTexts[shownName] = META_TAG.sub(fill_value, shownText)
-    unfilledNames = [valueName for valueName in hostValues if valueName not in filledNames]
+    unfilledNames = [valueName for valueName in hostSettings.get("values", {}) if valueName not in filledNames]
     if unfilledNames:
         stop_build("%s: no page has a <meta name=\"%s\"> for that value" % (hostName, unfilledNames[0]))
-    stableFiles = {stableName: siteFiles.get(stableName) or read_bytes(os.path.join(appFolder, stableName)) for stableName in sorted(stableNames - {pageName, workerName})}
-    fileHashes = {"./\0/" + fileName: hash_of(fileBytes) for fileName, fileBytes in movedFiles.items()}
-    fileHashes.update({"./" + manifestName: hash_of(stableFiles[manifestName]) for manifestName in manifestNames})
-    if cdnAddress:
-        fileHashes.update({cdnAddress + libraryName: libraryHashes[libraryName] for libraryName in usedLibraryPaths})
     versionName = "v" + hashlib.sha256("\n".join([*pageTexts.values(), workerText, *("%s %s" % hashRow for hashRow in sorted(fileHashes.items()))]).encode()).hexdigest()[:12]
     pageFiles = {shownName: shownText.replace("\0", versionName).encode() for shownName, shownText in pageTexts.items()}
     pageAddress = "./" if pageName == "index.html" else "./" + pageName
     appFiles = {"name": buildSettings["name"], "version": versionName, "files": {pageAddress: hash_of(pageFiles[pageName]), **{fileAddress.replace("\0", versionName): fileHash for fileAddress, fileHash in sorted(fileHashes.items())}}}
 
-    ownSources = ["'self'", *([cdnAddress] if cdnAddress else [])]
+    ownSources = ["'self'", *awayAddresses]
     pagePolicy = {
         "default-src": ["'none'"], "script-src": [*ownSources], "style-src": [*ownSources], "img-src": [*ownSources], "font-src": [*ownSources],
         "connect-src": [*ownSources, *hostSettings.get("service", [])], "manifest-src": ["'self'"], "worker-src": ["'self'"],

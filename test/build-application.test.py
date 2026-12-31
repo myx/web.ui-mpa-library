@@ -187,10 +187,13 @@ def the_example_for_two_hosts():
     shutil.copytree(os.path.join(webFolder, "ui-mlt-library/src"), cdnFolder)
     shutil.copytree(os.path.join(projectFolder, "src/mpa261"), os.path.join(cdnFolder, "mpa261"))
     cdnPort, _ = start_server(cdnFolder)
-    exampleSettings["hosts"] = {"own.example": {}, "shared.example": {"libraries": "http://127.0.0.1:%d/" % cdnPort}}
+    exampleSettings["hosts"] = {"own.example": {}, "shared.example": {"libraries": "http://127.0.0.1:%d/" % cdnPort}, "away.example": {"cdn": "http://127.0.0.1:%d/" % cdnPort}}
     write_text(os.path.join(workFolder, "example.json"), json.dumps(exampleSettings))
     buildRun = subprocess.run([sys.executable, "-B", buildFile, os.path.join(workFolder, "example.json"), os.path.join(workFolder, "example")], capture_output=True, text=True)
     check_equal((buildRun.returncode, buildRun.stderr), (0, ""), "the build")
+    ## the third host has no file of its version, so each one has to come from the CDN
+    awayFolder = os.path.join(workFolder, "example/away.example")
+    shutil.move(os.path.join(awayFolder, "www", read_files(awayFolder, "lamps-worker.js")["version"]), cdnFolder)
     for hostName in exampleSettings["hosts"]:
         pageLines, refusedMatters = open_built(os.path.join(workFolder, "example", hostName))
         check_equal(pageLines, ["PASS", "PASS each file of the list has its hash ", "PASS the application starts and shows its sign-in", "PASS its words are there"], hostName)
@@ -318,6 +321,28 @@ BRAND_VARIABLES = {
 }
 
 
+def all_files_from_a_cdn():
+    cdnFiles, cdnSettings = {"index.html": SERVICE_PAGE.replace("<script", '<link rel="manifest" href="shop.webmanifest"><link rel="stylesheet" href="shop.css"><img src="i/shop.svg" alt=""><script'), "gone.html": GONE_PAGE}, {"prefix": "SHOP", "statusPages": {"404": "gone.html"}}
+    buildRun, otherFolder = build_small("away", cdnFiles, cdnSettings, {}, {"SHOP_DOMAIN": "site.example", "SHOP_CDN": "https://cdn.example/shop/"})
+    check_equal((buildRun.returncode, buildRun.stderr), (0, ""), "the build")
+    hostFolder = os.path.join(os.path.dirname(otherFolder), "site.example")
+    appFiles = read_files(hostFolder, "shop-worker.js")
+    versionName, awayAddress = appFiles["version"], "https://cdn.example/shop/%s/" % appFiles["version"]
+    pageText, goneText = (read_text(os.path.join(hostFolder, "www", pageName)) for pageName in ("index.html", "gone.html"))
+    check_equal(re.findall(r'(?:href|src)="([^"]*)"', pageText), ["shop.webmanifest", awayAddress + "shop.css", awayAddress + "i/shop.svg", awayAddress + "shop.js"], "the page takes all from the CDN, and the manifest from its host")
+    check_equal(re.findall(r'(?:href|src)="([^"]*)"', goneText), ["/shop.webmanifest", awayAddress + "shop.css", awayAddress + "lib261/index.js", "/"], "so does the page of a status")
+    check_equal(sorted(appFiles["files"]), sorted(["./", "./shop.webmanifest", *(awayAddress + fileName for fileName in ("shop.js", "parts/cart.js", "shop.css", "i/shop.svg", "i/shop-192.png", "lib261/index.js"))]), "the list of the worker")
+    check_equal([re.search(r'%s" integrity="([^"]*)" crossorigin="anonymous"' % re.escape(awayAddress + fileName), pageText).group(1) for fileName in ("shop.css", "shop.js")], [hash_of(read_text(os.path.join(hostFolder, "www", versionName, fileName)).encode()) for fileName in ("shop.css", "shop.js")], "the hash of each, as the host has it to publish")
+    check_equal(read_text(os.path.join(hostFolder, "www", versionName, "parts/cart.js")), 'import { el } from "../lib261/index.js";\n', "the files of the version find each other wherever it stands")
+    hostHeaders = json.loads(read_text(os.path.join(hostFolder, "headers.json")))
+    check_equal([re.search(r"(?:script-src|connect-src) ([^;]*)", hostHeaders[addressName]["Content-Security-Policy"].replace("script-src 'self'; ", "")).group(1) for addressName in ("./", "shop-worker.js")], ["'self' https://cdn.example/shop/"] * 2, "the policy of the page and of the worker")
+    build_small("away", cdnFiles, cdnSettings, {}, {"SHOP_DOMAIN": "site.example", "SHOP_CDN": "https://cdn.example/shop/", "SHOP_LIBRARIES": "https://libraries.example/"})
+    appFiles = read_files(hostFolder, "shop-worker.js")
+    check_equal(sorted(fileAddress for fileAddress in appFiles["files"] if "lib261" in fileAddress or "cart" in fileAddress), ["https://cdn.example/shop/%s/parts/cart.js" % appFiles["version"], "https://libraries.example/lib261/index.js"], "LIBRARIES counts for the libraries")
+    check_equal([fileName for fileName in names_under(os.path.join(hostFolder, "www")) if "lib261" in fileName], [], "and they are not copied")
+    check_equal(re.search(r"script-src ([^;]*)", json.loads(read_text(os.path.join(hostFolder, "headers.json")))["./"]["Content-Security-Policy"]).group(1), "'self' https://cdn.example/shop/ https://libraries.example/", "the policy has both")
+
+
 def the_name_and_the_logo_of_a_site():
     for fileName, fileText in (("own.svg", OWN_LOGO), ("own-192.png", "own192"), ("own-180.png", "own180")):
         write_text(os.path.join(workFolder, "sources/site/brand", fileName), fileText)
@@ -346,7 +371,7 @@ def the_name_and_the_logo_of_a_site():
 
 def what_a_site_may_not_say():
     for variableName, variableText in (
-        ("SHOP_DOMAIN", "https://site.example"), ("SHOP_DOMAIN", "../up"), ("SHOP_LIBRARIES", "http://cdn.example/"), ("SHOP_LIBRARIES", "https://cdn.example"), ("SHOP_LIBRARIES", "https://cdn.example/;sandbox/"), ("SHOP_SERVICE", "api.example"), ("SHOP_SERVICE", "ws://api.example"),
+        ("SHOP_DOMAIN", "https://site.example"), ("SHOP_DOMAIN", "../up"), ("SHOP_LIBRARIES", "http://cdn.example/"), ("SHOP_LIBRARIES", "https://cdn.example"), ("SHOP_LIBRARIES", "https://cdn.example/;sandbox/"), ("SHOP_CDN", "https://cdn.example/shop"), ("SHOP_CDN", "http://cdn.example/"), ("SHOP_SERVICE", "api.example"), ("SHOP_SERVICE", "ws://api.example"),
         ("SHOP_IMAGES", "https://photo.example/a"), ("SHOP_IMAGES", "https://*.example"), ("SHOP_IMAGES", "wss://photo.example"), ("SHOP_IMAGES", "https://a.example\\\\\\,https://b.example"), ("SHOP_CONNECTS", "http://events.example"),
         ("SHOP_FRAMES", "https://help.example; script-src *"), ("SHOP_SCRIPTS", "'unsafe-inline'"), ("SHOP_STYLES", "*")):
         buildRun, hostFolder = build_small("refused-site", {"index.html": SERVICE_PAGE}, {"prefix": "SHOP"}, {}, {"SHOP_DOMAIN": "site.example", variableName: variableText})
@@ -362,6 +387,7 @@ def what_the_build_refuses():
         ("a library that is not as its list says", {"lib261/library-files.txt": "sha256-AAAA lib261/index.js\n"}, {}, {}, "lib261/index.js"),
         ("an address against the page", {"shop.js": 'import "./lib261/index.js";\nfetch("./i/shop.svg");\n'}, {}, {}, "import.meta.url"),
         ("a CDN with no https", {}, {}, {"libraries": "http://cdn.example/"}, "https"),
+        ("a CDN of all files with no https", {}, {}, {"cdn": "http://cdn.example/"}, "https"),
         ("a host that is no name", {}, {"hosts": {"../up": {}}}, {}, "../up"),
         ("a setting it does not know", {}, {"host": {}}, {}, "host"),
         ("a script in the page", {"index.html": '<!doctype html><title>Shop</title><script type="module" src="shop.js"></script><script>let a;</script>'}, {}, {}, "<script>"),
@@ -393,7 +419,7 @@ def what_the_build_refuses():
 
 shutil.rmtree(workFolder, ignore_errors=True)
 try:
-    for testCase in (what_stands_where, the_version_is_of_the_content, the_policy_of_a_host, a_page_for_a_status, the_values_of_a_host, a_site_from_its_variables, the_name_and_the_logo_of_a_site, what_a_site_may_not_say, what_the_build_refuses, the_example_for_two_hosts, a_policy_that_refuses_is_heard):
+    for testCase in (what_stands_where, the_version_is_of_the_content, the_policy_of_a_host, a_page_for_a_status, the_values_of_a_host, a_site_from_its_variables, all_files_from_a_cdn, the_name_and_the_logo_of_a_site, what_a_site_may_not_say, what_the_build_refuses, the_example_for_two_hosts, a_policy_that_refuses_is_heard):
         try:
             testCase()
             reportLines.append("PASS " + testCase.__name__.replace("_", " "))

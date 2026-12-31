@@ -48,7 +48,8 @@ It compiles nothing and needs nothing but Python 3. For each host it writes:
 
 | Setting of a host | What it is |
 |---|---|
-| `libraries` | The address of a CDN that has the libraries. With none they are copied to the host |
+| `cdn` | The address of a CDN that has all files of the page, see [below](#files-from-a-cdn). With none the host serves them |
+| `libraries` | The address of a CDN that has the libraries. With none they stand with the files of the application |
 | `service` | The other hosts that the application talks to. Its own host is allowed always |
 | `allow` | More sources by the name of a directive of the policy |
 | `values` | What differs from host to host, such as `{ "service": "wss://api.example" }`, see [below](#values-of-a-host) |
@@ -68,7 +69,8 @@ The first part of each name is the `prefix` of the application. The ending means
 | Ending | What it says | With none |
 |---|---|---|
 | `DOMAIN` | The host name of the site. It is needed | |
-| `LIBRARIES` | The address of a CDN that has the libraries | They are copied to the host |
+| `CDN` | The address of a CDN that has all files of the page, see [below](#files-from-a-cdn) | The host serves them |
+| `LIBRARIES` | The address of a CDN that has the libraries. It counts for them where `CDN` is set too | They stand with the files of the application |
 | `SERVICE` | The address of the service, `https://` or `wss://`. It fills `<meta name="service">` of the page, and the policy allows its host | What the page says |
 | `FRAMES`, `IMAGES`, `CONNECTS`, `SCRIPTS`, `STYLES` | Other hosts whose pages may stand in a frame, and whose pictures, connections, scripts and styles the page may use | None |
 | `NAME`, `SHORT` | The name of the application there, up to 40 letters, and the one under its icon, up to 12 | The name of the application. With no `SHORT`, `NAME` serves |
@@ -109,10 +111,25 @@ The build puts them in where the application has its own, in the page, in the pa
 
 - **A version is made of the content.** Its name is a hash of every file, so the same files give the same version, and one changed letter gives another. Nobody writes it.
 - **Almost every file stands in a folder of the version**, such as `v3f09…/shop.js`, and may be kept for ever. The page, the pages of a status, the worker and the manifest keep their addresses, with the pictures that the manifest names.
-- **The addresses are rewritten**: those of the page, those of the stylesheets, and those of `import` in the scripts. So `../ui-mlt-library/src/mlt261/index.js` of the source becomes the file of the version, or that of the CDN.
+- **The addresses are rewritten**: those of the page, those of the stylesheets, and those of `import` in the scripts. So `../ui-mlt-library/src/mlt261/index.js` of the source becomes the file of the version, or that of the CDN of the libraries.
 - **The line `APP_FILES` of the worker is filled** with every file and its hash, see [browser.md](browser.md).
-- A script or a style that the page takes from the CDN gets its hash as `integrity`.
+- A script or a style that the page takes from a CDN gets its hash as `integrity`.
 - Only the libraries that the application names come in, and those that they name.
+
+## Files from a CDN
+
+Two settings of a host name a CDN, and both may be set. In the variables of a site they are `CDN` and `LIBRARIES`.
+
+- **`libraries`** is a CDN that has the libraries as they are published, such as `https://static.myx.nz/`. Many applications share these files.
+- **`cdn`** is a CDN for this application. The page takes every script, style and picture from the folder of the version there, such as `https://cdn.example/shop/v3f09…/shop.js`. The libraries stand in that folder too, unless `libraries` names another place.
+
+With `cdn`:
+
+- Only the pages, the worker, the manifest and the pictures of the manifest come from the host.
+- `www/` has the folder of the version as before. Copy that folder to the CDN as it is, before the page goes to the host.
+- A new version is a new folder, so the CDN may keep each file for a year. Leave the older folders there for some days.
+- The CDN has to answer with `Access-Control-Allow-Origin`. A browser takes a script or a style with a hash from another host only so.
+- A browser starts no `new Worker(…)` from another host, so an application that has one leaves `cdn` out. The service worker is no such case: it stays with the host.
 
 ## Pages of a status
 
@@ -153,7 +170,7 @@ const serviceUrl = document.querySelector('meta[name="service"]').content;
 
 `headers.json` has the headers by address. An address that ends with `/` holds for all below it, and the longest one that fits counts.
 
-The security policy of the page allows its own host, the CDN and the `service`, and nothing else. It allows no script and no style in the page itself, so the build refuses a page that has one.
+The security policy of the page allows its own host, the CDNs and the `service`, and nothing else. It allows no script and no style in the page itself, so the build refuses a page that has one.
 
 The `Content-Security-Policy` goes with the page as a header. Written into the page as a `<meta>` it would not say who may frame the page.
 
@@ -180,4 +197,4 @@ It ends with one line and writes nothing where:
 
 - Copy `www/` over what is there, and leave the older folders of versions for some days. A browser with an open page still asks for them.
 - Copy the folder of the version first, and the page and the worker last.
-- Publish the libraries at the CDN before a page that names them. The list says which files the page needs.
+- Publish what comes from a CDN before a page that names it. The list says which files the page needs.

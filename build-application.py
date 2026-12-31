@@ -14,8 +14,18 @@ import shutil
 import sys
 import urllib.parse
 
-SETTING_NAMES = {"name", "folder", "page", "worker", "libraries", "leaveOut", "statusPages", "hosts"}
+SETTING_NAMES = {"name", "folder", "page", "worker", "libraries", "leaveOut", "statusPages", "prefix", "hosts"}
 HOST_SETTING_NAMES = {"libraries", "service", "allow", "values"}
+## what a site says in `<prefix>_<ending>`: the shape of a value, and that shape in words. PAGE is for the one who starts the build
+SITE_ORIGIN = r"https://[a-z0-9]([a-z0-9.-]*[a-z0-9])?(:[0-9]+)?"
+SITE_SETTINGS = {
+    "PAGE": (".*", ""),
+    "DOMAIN": (r"[a-z0-9]([a-z0-9.-]*[a-z0-9])?", "a host name in small letters"),
+    "LIBRARIES": (SITE_ORIGIN + r"/([A-Za-z0-9._~/-]*/)?", "an address that begins with https:// and ends with /"),
+    "SERVICE": (SITE_ORIGIN.replace("https", "(https|wss)", 1) + r"(/\S*)?", "an address that begins with https:// or wss://")
+}
+## the lists, with commas or line breaks between the origins, and the part of the policy that each one opens
+SITE_DIRECTIVES = {"FRAMES": "frame-src", "IMAGES": "img-src", "CONNECTS": "connect-src", "SCRIPTS": "script-src", "STYLES": "style-src"}
 ## where a file names another one: the text before the address, and the address
 SCRIPT_ADDRESS = r"""(\b(?:from|import)\s*\(?\s*["'])([^"'\n]+)"""
 ADDRESS_SHAPES = {
@@ -54,8 +64,34 @@ try:
 except (OSError, ValueError) as readError:
     stop_build("%s: %s" % (settingsPath, readError))
 unknownNames = [settingName for settingName in buildSettings if settingName not in SETTING_NAMES]
-if unknownNames or not {"name", "hosts"} <= buildSettings.keys():
-    stop_build("%s: %s" % (settingsPath, "no setting '%s' is known" % unknownNames[0] if unknownNames else "it needs `name` and `hosts`"))
+if unknownNames or "name" not in buildSettings or not {"hosts", "prefix"} & buildSettings.keys():
+    stop_build("%s: %s" % (settingsPath, "no setting '%s' is known" % unknownNames[0] if unknownNames else "it needs `name`, and `hosts` or `prefix`"))
+sitePrefix = buildSettings.get("prefix", "")
+if sitePrefix and not re.fullmatch("[A-Z][A-Z0-9_]*[A-Z0-9]", sitePrefix):
+    stop_build("%s: the prefix is of capitals, digits and _, not %s" % (settingsPath, sitePrefix))
+siteTexts = {variableName[len(sitePrefix) + 1:]: variableText for variableName, variableText in sorted(os.environ.items()) if sitePrefix and variableText and variableName.startswith(sitePrefix + "_")}
+if "DOMAIN" in siteTexts:
+    siteSources = {}
+    for endingName, siteText in siteTexts.items():
+        if endingName in SITE_DIRECTIVES:
+            originShape = SITE_ORIGIN.replace("https", "(https|wss)", 1) if endingName == "CONNECTS" else SITE_ORIGIN
+            siteSources[SITE_DIRECTIVES[endingName]] = list(dict.fromkeys(filter(None, re.split(r"[,\s]+", siteText))))
+            wrongOrigins = [originText for originText in siteSources[SITE_DIRECTIVES[endingName]] if not re.fullmatch(originShape, originText)]
+            if wrongOrigins:
+                stop_build("%s_%s takes %shttps:// and a host in small letters, with no path, not %s" % (sitePrefix, endingName, "wss:// or " if endingName == "CONNECTS" else "", wrongOrigins[0]))
+            if endingName == "SCRIPTS":
+                print("build-application.py: %s_SCRIPTS lets the page run scripts of %s" % (sitePrefix, " ".join(siteSources["script-src"])), file=sys.stderr)
+        elif endingName not in SITE_SETTINGS:
+            print("build-application.py: %s_%s is no setting of a site, and changes nothing" % (sitePrefix, endingName), file=sys.stderr)
+        elif not re.fullmatch(SITE_SETTINGS[endingName][0], siteText):
+            stop_build("%s_%s is %s, not %s" % (sitePrefix, endingName, SITE_SETTINGS[endingName][1], siteText))
+    serviceAddress = siteTexts.get("SERVICE")
+    buildSettings["hosts"] = {siteTexts["DOMAIN"]: {
+        "libraries": siteTexts.get("LIBRARIES", ""), "allow": siteSources,
+        **({"service": ["/".join(serviceAddress.split("/")[:3])], "values": {"service": serviceAddress}} if serviceAddress else {})
+    }}
+elif siteTexts or not buildSettings.get("hosts"):
+    stop_build("%s_DOMAIN, the host name of the site, is not set" % sitePrefix if sitePrefix else "%s: `hosts` names no host" % settingsPath)
 appFolder = os.path.normpath(os.path.join(os.path.dirname(settingsPath), buildSettings.get("folder", ".")))
 pageName, workerName = buildSettings.get("page", "index.html"), buildSettings.get("worker", buildSettings["name"] + "-worker.js")
 if os.path.commonpath([appFolder, outputFolder]) == appFolder:

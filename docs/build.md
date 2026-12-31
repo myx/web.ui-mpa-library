@@ -44,6 +44,7 @@ It compiles nothing and needs nothing but Python 3. For each host it writes:
 | `leaveOut` | Names that stay out, such as `*.map`. A name that begins with a dot, and `*.md`, stay out always |
 | `statusPages` | The page that the server shows for a status, such as `{ "404": "not-found.html" }`, see [below](#pages-of-a-status) |
 | `hosts` | A name and its settings for each host. `{}` is a host that serves everything itself |
+| `prefix` | The first part of the variables in which a site says how it runs the application, such as `SHOP`, see [below](#a-site-from-its-variables). With it `hosts` may be left out |
 
 | Setting of a host | What it is |
 |---|---|
@@ -51,6 +52,32 @@ It compiles nothing and needs nothing but Python 3. For each host it writes:
 | `service` | The other hosts that the application talks to. Its own host is allowed always |
 | `allow` | More sources by the name of a directive of the policy |
 | `values` | What differs from host to host, such as `{ "service": "wss://api.example" }`, see [below](#values-of-a-host) |
+
+## A site from its variables
+
+An organisation that runs the application on its own host writes no settings file. It says in variables what differs there, and the build reads them from its environment. In a workspace of `myx.distro` they stand in the `project.inf` of the host, and the prepare stage hands them on:
+
+```
+image-prepare:context-variable:SHOP_DOMAIN:define:shop.example \
+image-prepare:context-variable:SHOP_SERVICE:define:wss://api.example \
+image-prepare:context-variable:SHOP_IMAGES:ensure:https://photos.example \
+```
+
+The first part of each name is the `prefix` of the application. The ending means the same in every application:
+
+| Ending | What it says | With none |
+|---|---|---|
+| `DOMAIN` | The host name of the site. It is needed | |
+| `LIBRARIES` | The address of a CDN that has the libraries | They are copied to the host |
+| `SERVICE` | The address of the service, `https://` or `wss://`. It fills `<meta name="service">` of the page, and the policy allows its host | What the page says |
+| `FRAMES`, `IMAGES`, `CONNECTS`, `SCRIPTS`, `STYLES` | Other hosts whose pages may stand in a frame, and whose pictures, connections, scripts and styles the page may use | None |
+
+- With `DOMAIN` the build is for this site alone, and leaves the `hosts` of the settings file out.
+- A list has commas or line breaks between its origins. Each is `https://` and a host, with a port where it needs one. `CONNECTS` takes `wss://` too.
+- Give each origin its own line with `ensure`, or all of them in one `define`. One `insert` or `ensure` with commas in it arrives damaged, and the build refuses it.
+- A script of another host can do in the page whatever the application can. So the build names each host of `SCRIPTS` in a line.
+- An ending that the build does not know changes nothing, and is named in a line.
+- Give each application on a host a prefix of its own. They share one environment, and the build of one cannot see another.
 
 ## What it does
 
@@ -118,6 +145,7 @@ It ends with one line and writes nothing where:
 - the address of a CDN does not begin with `https://` or does not end with `/`. An address of this machine is taken, for a test.
 - the output folder stands inside the folder of the application, or that of a host was made by no build.
 - a setting has a name that is not in the tables above.
+- a variable of a site is not what its table says, or `DOMAIN` is missing where another one is set. The line names the variable.
 - a page of a status is not there, is the first page, or has a link that depends on the asked address.
 - a value is no text, or no page has a `<meta>` of its name.
 - a script or a stylesheet of the application has the name of one of the `hosts` in it, in a comment too. These files are the same for every host, so the name goes into the `values`. A name with no dot, such as `localhost`, is not looked for.

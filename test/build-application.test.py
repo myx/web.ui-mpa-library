@@ -49,7 +49,7 @@ def names_under(folderPath):
 
 
 ## A small application of its own, for what the example does not have. Gives the run of its build.
-def build_small(caseName, fileTexts={}, settingParts={}, hostParts={}):
+def build_small(caseName, fileTexts={}, settingParts={}, hostParts={}, siteVariables={}):
     smallFolder = os.path.join(workFolder, caseName, "shop")
     shutil.rmtree(os.path.join(workFolder, caseName, "shop"), ignore_errors=True)
     smallTexts = {
@@ -67,7 +67,7 @@ def build_small(caseName, fileTexts={}, settingParts={}, hostParts={}):
     write_text(os.path.join(smallFolder, "lib261/library-files.txt"), "".join("%s %s\n" % (hash_of(smallTexts[fileName].encode()), fileName) for fileName in ("lib261/index.js", "lib261/README.md", "lib262/index.js")) if "lib261/library-files.txt" not in fileTexts else fileTexts["lib261/library-files.txt"])
     write_text(os.path.join(smallFolder, "application-build.json"), json.dumps({"name": "shop", "libraries": ["."], "hosts": {"shop.example": hostParts}, **settingParts}))
     shutil.copy(os.path.join(projectFolder, "src/mpa261/mpa-worker.js"), os.path.join(smallFolder, "shop-worker.js"))
-    buildRun = subprocess.run([sys.executable, "-B", buildFile, os.path.join(smallFolder, "application-build.json"), os.path.join(workFolder, caseName, "out")], capture_output=True, text=True)
+    buildRun = subprocess.run([sys.executable, "-B", buildFile, os.path.join(smallFolder, "application-build.json"), os.path.join(workFolder, caseName, "out")], capture_output=True, text=True, env={**os.environ, **siteVariables})
     return buildRun, os.path.join(workFolder, caseName, "out", "shop.example")
 
 
@@ -273,6 +273,39 @@ def the_values_of_a_host():
     check_equal(read_files(hostFolder, "shop-worker.js")["version"] != read_files(otherFolder, "shop-worker.js")["version"], True, "other values are another version")
 
 
+SERVICE_PAGE = '<!doctype html><title>Shop</title><meta name="service" content="/api"><script type="module" src="shop.js"></script>'
+
+
+def a_site_from_its_variables():
+    siteVariables = {
+        "SHOP_DOMAIN": "site.example", "SHOP_LIBRARIES": "https://cdn.example/", "SHOP_SERVICE": "wss://api.example:8443/rig?a=1", "SHOP_PAGE": "shop", "SHOP_FRAMES": "https://help.example",
+        "SHOP_IMAGES": "https://photo.example,https://map.example:444\nhttps://photo.example", "SHOP_CONNECTS": "wss://events.example", "SHOP_STYLES": "", "SHOPS_DOMAIN": "neighbour.example"
+    }
+    buildRun, otherFolder = build_small("site", {"index.html": SERVICE_PAGE}, {"prefix": "SHOP"}, {}, siteVariables)
+    check_equal((buildRun.returncode, buildRun.stderr), (0, ""), "the build")
+    hostFolder = os.path.join(os.path.dirname(otherFolder), "site.example")
+    check_equal(os.listdir(os.path.dirname(otherFolder)), ["site.example"], "the build is for the site alone")
+    check_equal(read_metas(read_text(os.path.join(hostFolder, "www/index.html"))), {"service": "wss://api.example:8443/rig?a=1"}, "the page knows its service")
+    pagePolicy = dict(policyPart.split(" ", 1) for policyPart in json.loads(read_text(os.path.join(hostFolder, "headers.json")))["./"]["Content-Security-Policy"].split("; "))
+    check_equal([pagePolicy.get(directiveName) for directiveName in ("connect-src", "img-src", "frame-src", "script-src", "style-src")], ["'self' https://cdn.example/ wss://api.example:8443 wss://events.example", "'self' https://cdn.example/ https://photo.example https://map.example:444", "https://help.example", "'self' https://cdn.example/", "'self' https://cdn.example/"], "the policy, each origin once")
+    buildRun, otherFolder = build_small("site", {}, {"prefix": "SHOP", "hosts": {}}, {}, {"SHOP_DOMAIN": "site.example", "SHOP_SCRIPTS": "https://map.example", "SHOP_LOKO": "soft"})
+    check_equal((buildRun.returncode, sorted(buildRun.stderr.splitlines())), (0, ["build-application.py: SHOP_LOKO is no setting of a site, and changes nothing", "build-application.py: SHOP_SCRIPTS lets the page run scripts of https://map.example"]), "what the one who builds is told")
+    buildRun, hostFolder = build_small("unnamed", {}, {"prefix": "SHOP"})
+    check_equal((buildRun.returncode, buildRun.stderr, os.path.isdir(hostFolder)), (0, "", True), "with no variable the hosts of the settings file are built")
+
+
+def what_a_site_may_not_say():
+    for variableName, variableText in (
+        ("SHOP_DOMAIN", "https://site.example"), ("SHOP_DOMAIN", "../up"), ("SHOP_LIBRARIES", "http://cdn.example/"), ("SHOP_LIBRARIES", "https://cdn.example"), ("SHOP_LIBRARIES", "https://cdn.example/;sandbox/"), ("SHOP_SERVICE", "api.example"), ("SHOP_SERVICE", "ws://api.example"),
+        ("SHOP_IMAGES", "https://photo.example/a"), ("SHOP_IMAGES", "https://*.example"), ("SHOP_IMAGES", "wss://photo.example"), ("SHOP_IMAGES", "https://a.example\\\\\\,https://b.example"), ("SHOP_CONNECTS", "http://events.example"),
+        ("SHOP_FRAMES", "https://help.example; script-src *"), ("SHOP_SCRIPTS", "'unsafe-inline'"), ("SHOP_STYLES", "*")):
+        buildRun, hostFolder = build_small("refused-site", {"index.html": SERVICE_PAGE}, {"prefix": "SHOP"}, {}, {"SHOP_DOMAIN": "site.example", variableName: variableText})
+        check_equal((buildRun.returncode, variableName + " " in buildRun.stderr, "Traceback" in buildRun.stderr, os.path.exists(os.path.dirname(hostFolder))), (1, True, False, False), "%s=%s, %r" % (variableName, variableText, buildRun.stderr))
+    for settingParts, siteVariables, expectedWord in (({"prefix": "SHOP"}, {"SHOP_IMAGES": "https://photo.example"}, "SHOP_DOMAIN"), ({"prefix": "SHOP", "hosts": {}}, {}, "SHOP_DOMAIN"), ({"prefix": "shop-1"}, {}, "prefix")):
+        buildRun, hostFolder = build_small("refused-site", {}, settingParts, {}, siteVariables)
+        check_equal((buildRun.returncode, expectedWord in buildRun.stderr, "Traceback" in buildRun.stderr, os.path.exists(os.path.dirname(hostFolder))), (1, True, False, False), "%r, %r" % (siteVariables, buildRun.stderr))
+
+
 def what_the_build_refuses():
     for caseName, fileTexts, settingParts, hostParts, expectedWord in (
         ("a file that is not there", {"shop.css": ".logo { background: url(i/gone.svg); }"}, {}, {}, "i/gone.svg"),
@@ -310,7 +343,7 @@ def what_the_build_refuses():
 
 shutil.rmtree(workFolder, ignore_errors=True)
 try:
-    for testCase in (what_stands_where, the_version_is_of_the_content, the_policy_of_a_host, a_page_for_a_status, the_values_of_a_host, what_the_build_refuses, the_example_for_two_hosts, a_policy_that_refuses_is_heard):
+    for testCase in (what_stands_where, the_version_is_of_the_content, the_policy_of_a_host, a_page_for_a_status, the_values_of_a_host, a_site_from_its_variables, what_a_site_may_not_say, what_the_build_refuses, the_example_for_two_hosts, a_policy_that_refuses_is_heard):
         try:
             testCase()
             reportLines.append("PASS " + testCase.__name__.replace("_", " "))

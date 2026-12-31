@@ -80,6 +80,7 @@ The first part of each name is the `prefix` of the application. The ending means
 | `ABOUT` | What it is, in one line up to 200 letters | What the application says |
 | `MARK` | The logo, an `.svg` file, with its icons beside it, see [below](#the-name-and-the-logo-of-a-site) | That of the application |
 | `COLOUR`, `BACKGROUND` | The theme colour, and the colour while the installed application starts, as `#rrggbb` | Those of the application |
+| `BACK`, `FRONT`, `PANE`, `INK` | The ground of the page, the heads and main buttons, the pane of the menus, and the text, as `#rrggbb`, see [below](#the-font-and-the-colours-of-a-site) | Those of the style |
 | `LANGUAGE` | The language of the page before its script runs | That of the page |
 | `LOOK` | The style before a person or a setup chooses one, such as `soft` | The one that the page names |
 | `FONT` | A font file, alone in a folder with its licence, see [below](#the-font-and-the-colours-of-a-site) | The font of the style |
@@ -117,8 +118,11 @@ The build puts them in where the application has its own, in the page, in the pa
 ### The font and the colours of a site
 
 - **Font.** `FONT` is a `.woff2`, `.woff`, `.ttf` or `.otf` file, and its path begins where that of `MARK` does. All files of its folder are served as `site-font/`, so keep nothing there but the font and its licence. Each page gets one more stylesheet that names the font in `--ui-font`. A font that the application sets on an element itself wins over it.
-- **Colours.** The build makes the style of the page paler, under its own name. The other styles stay as they are, and so do texts, pictures and the marks of a state. The program for it is `styles/saturate-style.awk` of `ui-mlt-library`, so one of the `libraries` has to be the `src/` of that project.
-- A style that comes from the CDN of `LIBRARIES` is the same for every site, so `SATURATION` is refused with it.
+- **Colours of the organisation.** `BACK`, `FRONT`, `PANE` and `INK` go into the style of the page, each with the colours that belong to it, such as a text that is read on it. So the page has them from its first moment, and with no JavaScript too. `BACK` decides whether the page is light or dark. The program is `styles/brand-style.awk` of `ui-mlt-library`, and gives what `brandProperties` of its `brand.js` gives, so an application needs no script for these four.
+- `COLOUR` and `BACKGROUND` are for the browser and the start of the installed application, and change nothing in the page. Give them too, where they are to fit.
+- **Density of the colours.** With `SATURATION` the build makes the style of the page paler, under its own name. The other styles stay as they are, and so do texts, pictures and the marks of a state. The program for it is `styles/saturate-style.awk` of `ui-mlt-library`, so one of the `libraries` has to be the `src/` of that project.
+- `SATURATION` leaves the four colours of the organisation as they are.
+- A style that comes from the CDN of `LIBRARIES` is the same for every site, so `SATURATION` and the four colours are refused with it.
 
 ### The prepare stage of a host
 

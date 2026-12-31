@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-## run-tests.py [<page>...] -- runs the test pages of this folder in the WebKit of macOS, and its `*.test.py`, with nothing to install, and prints one line a page and every failed test.
+## run-tests.py [<page>...] -- runs the test pages of this folder in the WebKit of macOS, and its `*.test.py` and `*.test.sh`, with nothing to install, and prints one line a page and every failed test.
 ## run-tests.py --serve -- serves this project and those beside it at port 8262 of this machine, until it is stopped, for a look in any browser.
 ## With no page it runs them all, and checks that the list of the published files fits them. A page may carry a query: `forms.html?library=../src/copy`. Exit 0 with every test passed, 1 with one failed, 2 where a page did not finish.
 
@@ -37,9 +37,10 @@ if isServing:
     pageServer.serve_forever()
 threading.Thread(target=pageServer.serve_forever, daemon=True).start()
 exitStatus = 0
-for pageName in sys.argv[1:] or sorted(os.path.basename(pagePath) for pagePath in glob.glob(os.path.join(testFolder, "*.html")) + glob.glob(os.path.join(testFolder, "*.test.py"))):
-    pageRun = subprocess.run([sys.executable, "-B", os.path.join(testFolder, pageName)] if pageName.endswith(".test.py") else ["osascript", "-l", "JavaScript", os.path.join(testFolder, "run-page.js"), "http://127.0.0.1:%d/%s/test/%s" % (pageServer.server_port, os.path.basename(projectFolder), pageName)], capture_output=True, text=True)
-    pageResult, *reportLines = pageRun.stdout.splitlines() or ["UNFINISHED"]
+for pageName in sys.argv[1:] or sorted(os.path.basename(pagePath) for pagePath in glob.glob(os.path.join(testFolder, "*.html")) + glob.glob(os.path.join(testFolder, "*.test.py")) + glob.glob(os.path.join(testFolder, "*.test.sh"))):
+    pageRun = subprocess.run([sys.executable, "-B", os.path.join(testFolder, pageName)] if pageName.endswith(".test.py") else ["bash", os.path.join(testFolder, pageName)] if pageName.endswith(".test.sh") else ["osascript", "-l", "JavaScript", os.path.join(testFolder, "run-page.js"), "http://127.0.0.1:%d/%s/test/%s" % (pageServer.server_port, os.path.basename(projectFolder), pageName)], capture_output=True, text=True)
+    ## a shell test says with its status whether it passed
+    pageResult, *reportLines = (["FAIL" if pageRun.returncode else "PASS"] if pageName.endswith(".test.sh") else []) + pageRun.stdout.splitlines() or ["UNFINISHED"]
     failedLines = [reportLine for reportLine in reportLines if reportLine.startswith("FAIL")]
     ## a page that passed no test has proven nothing
     if pageResult == "PASS" and not reportLines:

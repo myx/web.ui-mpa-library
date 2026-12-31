@@ -27,13 +27,15 @@ SITE_SETTINGS = {
     "CDN": SITE_FOLDER, "LIBRARIES": SITE_FOLDER,
     "SERVICE": (SITE_ORIGIN.replace("https", "(https|wss)", 1) + r"(/\S*)?", "an address that begins with https:// or wss://"),
     **{endingName: (SITE_TEXT % mostLetters, "one line of at most %d letters with none of | & < > \" ' \\" % mostLetters) for endingName, mostLetters in (("NAME", 40), ("SHORT", 12), ("ABOUT", 200))},
-    "COLOUR": SITE_COLOUR, "BACKGROUND": SITE_COLOUR,
+    "COLOUR": SITE_COLOUR, "BACKGROUND": SITE_COLOUR, "BACK": SITE_COLOUR, "FRONT": SITE_COLOUR, "PANE": SITE_COLOUR, "INK": SITE_COLOUR,
     "LANGUAGE": ("[a-z]+", "a language in small letters"), "LOOK": ("[a-z0-9-]+", "a style in small letters"),
     "MARK": (r".+\.svg", "the path of an .svg file"),
     "FONT": (r".+/[A-Za-z0-9._-]+\.(woff2?|ttf|otf)", "the path of a .woff2, .woff, .ttf or .otf file in a folder of its own, its name of letters, digits, dots and dashes"),
     "SATURATION": ("100|[1-9]?[0-9]", "a whole number from 0 to 100"),
     "VERSIONS": (r"[^\s\\]+", "the path of one folder")
 }
+## the programs of MLT that change the style of the page, in their order, and the variable of each for an ending. 100 per cent changes nothing
+STYLE_STEPS = (("saturate-style.awk", {"SATURATION": "STYLE_SATURATION"}), ("brand-style.awk", {"BACK": "BRAND_BACK", "FRONT": "BRAND_FRONT", "PANE": "BRAND_PANE", "INK": "BRAND_INK"}))
 ## the `<meta>` tags that an ending fills, so no value of a site does
 META_ENDINGS = {"service": "SERVICE", "application-name": "NAME", "apple-mobile-web-app-title": "SHORT", "description": "ABOUT", "theme-color": "COLOUR"}
 VALUE_SHAPE = SITE_SETTINGS["ABOUT"]
@@ -356,14 +358,17 @@ for hostName, hostSettings in buildSettings["hosts"].items():
     movedFiles = {ownName: move_addresses(ownName).encode() if ownName in ownTexts else siteFiles[ownName] if ownName in siteFiles else read_bytes(ownPath) for ownPath, ownName in ownPaths.items() if ownName not in fixedNames}
     if not libraryAddress:
         movedFiles.update({libraryName: read_bytes(libraryPath) for libraryName, libraryPath in usedLibraryPaths.items()})
-    ## the look of the page is paler under its own name, so whatever chooses a look finds it
-    if siteTexts.get("SATURATION", "100") != "100":
+    ## the look of the page changes under its own name, so whatever chooses a look finds it
+    for awkName, stepVariables in STYLE_STEPS:
+        saidEndings = [endingName for endingName in stepVariables if siteTexts.get(endingName, "100") != "100"]
+        if not saidEndings:
+            continue
         lookMatch = re.search(r"""\shref=["']([^"']*\bmlt-style-[a-z0-9-]+\.css)["']""", shownTexts[pageName], re.I)
         lookName = lookMatch and file_of(pagePath, lookMatch[1])[1]
-        awkPath = next((awkPath for awkPath in (os.path.normpath(os.path.join(os.path.dirname(settingsPath), rootText, "../styles/saturate-style.awk")) for rootText in buildSettings.get("libraries", ["."])) if os.path.isfile(awkPath)), None)
+        awkPath = next((awkPath for awkPath in (os.path.normpath(os.path.join(os.path.dirname(settingsPath), rootText, "../styles", awkName)) for rootText in buildSettings.get("libraries", ["."])) if os.path.isfile(awkPath)), None)
         if lookName not in movedFiles or not awkPath:
-            stop_build("%s_SATURATION has no place: %s" % (sitePrefix, "%s names no mlt-style-….css" % pagePath if not lookName else "%s comes from a CDN, and is the same for everyone there" % lookName if awkPath else "no project of the `libraries` has styles/saturate-style.awk"))
-        styleRun = subprocess.run(["awk", "-f", awkPath], input=movedFiles[lookName], capture_output=True, env={**os.environ, "LC_ALL": "C", "STYLE_SATURATION": siteTexts["SATURATION"]})
+            stop_build("%s_%s has no place: %s" % (sitePrefix, saidEndings[0], "%s names no mlt-style-….css" % pagePath if not lookName else "%s comes from a CDN, and is the same for everyone there" % lookName if awkPath else "no project of the `libraries` has styles/%s" % awkName))
+        styleRun = subprocess.run(["awk", "-f", awkPath], input=movedFiles[lookName], capture_output=True, env={**os.environ, "LC_ALL": "C", **{variableName: siteTexts.get(endingName, "") for endingName, variableName in stepVariables.items()}})
         if styleRun.returncode:
             stop_build("%s: %s" % (awkPath, styleRun.stderr.decode(errors="replace").strip()))
         movedFiles[lookName] = styleRun.stdout

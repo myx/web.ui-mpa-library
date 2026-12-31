@@ -169,6 +169,16 @@ document.querySelector("li").textContent = `${isRight ? "PASS" : "FAIL"} the log
 document.documentElement.dataset.testResult = isRight ? "pass" : "fail";
 </script>"""
 ## The font counts as loaded only where the browser took the file and could read it.
+## the frame may run no script, so what it shows is of the page and its style alone
+BRAND_CHECK_PAGE = """<!doctype html><ul id="testReport"></ul><iframe sandbox="allow-same-origin" src="/"></iframe><script type="module">
+const firstColours = () => { const [bodyNode, rootNode] = [document.querySelector("iframe").contentDocument?.body, document.querySelector("iframe").contentDocument?.documentElement]; return bodyNode ? `${getComputedStyle(bodyNode).backgroundColor} ${getComputedStyle(bodyNode).borderTopColor} ${getComputedStyle(rootNode).colorScheme}` : "none"; };
+const wantedColours = "rgb(16, 32, 48) rgb(255, 204, 0) dark";
+for (const lastMoment = Date.now() + 10000 ; firstColours() !== wantedColours && Date.now() < lastMoment ;) { await new Promise((resolve) => setTimeout(resolve, 50)); }
+const isRight = firstColours() === wantedColours;
+document.getElementById("testReport").innerHTML = "<li></li>";
+document.querySelector("li").textContent = `${isRight ? "PASS" : "FAIL"} the first colours with no script, ${firstColours()}`;
+document.documentElement.dataset.testResult = isRight ? "pass" : "fail";
+</script>"""
 FONT_CHECK_PAGE = """<!doctype html><ul id="testReport"></ul><iframe src="/"></iframe><script type="module">
 const pageFrame = document.querySelector("iframe");
 await new Promise((resolve) => { pageFrame.contentDocument.readyState === "complete" && pageFrame.contentWindow.location.href !== "about:blank" ? resolve() : pageFrame.addEventListener("load", resolve, { once: true }); });
@@ -469,6 +479,27 @@ def the_font_and_the_colours_of_a_site():
         check_equal((buildRun.returncode, "SHOP_SATURATION " in buildRun.stderr, "Traceback" in buildRun.stderr), (expectedCode, expectedCode == 1, False), "%s, %r" % (caseName, buildRun.stderr))
 
 
+def the_brand_of_a_site():
+    for awkName in ("saturate-style.awk", "brand-style.awk"):
+        for caseName in ("brand-colours", "refused-brand"):
+            write_text(os.path.join(workFolder, caseName, "styles", awkName), read_text(os.path.join(webFolder, "ui-mlt-library/styles", awkName)))
+    ownFiles = {**BRAND_FILES, "css/mlt-style-soft.css": "@layer look { :root { --ui-back: #fff; --ui-head: #00f; } }\nbody { background-color: var(--ui-back); border-top: 9px solid var(--ui-head); }\n"}
+    buildRun, otherFolder = build_small("brand-colours", ownFiles, {"prefix": "SHOP"}, {}, {"SHOP_DOMAIN": "site.example", "SHOP_LOOK": "soft", "SHOP_BACK": "#102030", "SHOP_FRONT": "#FFCC00", "BRAND_PANE": "#ff0000"})
+    check_equal((buildRun.returncode, buildRun.stderr), (0, ""), "the build")
+    hostFolder = os.path.join(os.path.dirname(otherFolder), "site.example")
+    versionName = read_files(hostFolder, "shop-worker.js")["version"]
+    styleText = read_text(os.path.join(hostFolder, "www", versionName, "css/mlt-style-soft.css"))
+    check_equal((styleText.startswith(ownFiles["css/mlt-style-soft.css"] + ":root { color-scheme: dark; --ui-back: #102030; "), "--ui-head: #FFCC00; --ui-head-ink: #000000;" in styleText, "--ui-pane" in styleText), (True, True, False), "the colours stand behind the style, and a variable of no site is not read, %r" % styleText)
+    check_equal(read_text(os.path.join(hostFolder, "www", versionName, "css/mlt-style-baseline.css")), "", "another style stays as it was made")
+    check_equal(open_built(hostFolder, BRAND_CHECK_PAGE), (["PASS", "PASS the first colours with no script, rgb(16, 32, 48) rgb(255, 204, 0) dark"], []), "in the browser")
+    build_small("brand-colours", {**ownFiles, "css/mlt-style-soft.css": "body { background-color: #ff0000; }\n"}, {"prefix": "SHOP"}, {}, {"SHOP_DOMAIN": "site.example", "SHOP_LOOK": "soft", "SHOP_PANE": "#ff0000", "SHOP_SATURATION": "0"})
+    styleText = read_text(os.path.join(hostFolder, "www", read_files(hostFolder, "shop-worker.js")["version"], "css/mlt-style-soft.css"))
+    check_equal(("#7f7f7f" in styleText, "--ui-pane: #ff0000;" in styleText), (True, True), "the style is paler, and the brand is not, %r" % styleText)
+    for variableName, variableText, fileTexts in (("SHOP_BACK", "red", ownFiles), ("SHOP_INK", "#fff", ownFiles), ("SHOP_FRONT", "#ffcc00", {"index.html": SERVICE_PAGE})):
+        buildRun, _ = build_small("refused-brand", fileTexts, {"prefix": "SHOP"}, {}, {"SHOP_DOMAIN": "site.example", variableName: variableText})
+        check_equal((buildRun.returncode, variableName + " " in buildRun.stderr, "Traceback" in buildRun.stderr), (1, True, False), "%s=%s, %r" % (variableName, variableText, buildRun.stderr))
+
+
 ## As the prepare stage runs the script: its text on the stdin of bash, in an empty output folder, with the variables of the host alone.
 def the_applications_of_a_host():
     build_small("host/source", settingParts={"prefix": "SHOP"})
@@ -555,7 +586,7 @@ def what_the_build_refuses():
 
 shutil.rmtree(workFolder, ignore_errors=True)
 try:
-    for testCase in (what_stands_where, the_version_is_of_the_content, the_policy_of_a_host, a_page_for_a_status, one_page_for_many_statuses, the_versions_before, one_site_that_is_built_twice, the_values_of_a_host, a_site_from_its_variables, all_files_from_a_cdn, the_name_and_the_logo_of_a_site, the_font_and_the_colours_of_a_site, the_applications_of_a_host, what_a_site_may_not_say, what_the_build_refuses, the_example_for_two_hosts, a_policy_that_refuses_is_heard):
+    for testCase in (what_stands_where, the_version_is_of_the_content, the_policy_of_a_host, a_page_for_a_status, one_page_for_many_statuses, the_versions_before, one_site_that_is_built_twice, the_values_of_a_host, a_site_from_its_variables, all_files_from_a_cdn, the_name_and_the_logo_of_a_site, the_font_and_the_colours_of_a_site, the_brand_of_a_site, the_applications_of_a_host, what_a_site_may_not_say, what_the_build_refuses, the_example_for_two_hosts, a_policy_that_refuses_is_heard):
         try:
             testCase()
             reportLines.append("PASS " + testCase.__name__.replace("_", " "))

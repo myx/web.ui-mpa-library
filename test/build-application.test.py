@@ -167,6 +167,15 @@ document.getElementById("testReport").innerHTML = "<li></li>";
 document.querySelector("li").textContent = `${isRight ? "PASS" : "FAIL"} the logo with no script and at an unknown address, ${logoWidths()}`;
 document.documentElement.dataset.testResult = isRight ? "pass" : "fail";
 </script>"""
+## The font counts as loaded only where the browser took the file and could read it.
+FONT_CHECK_PAGE = """<!doctype html><ul id="testReport"></ul><iframe src="/"></iframe><script type="module">
+const pageFrame = document.querySelector("iframe");
+await new Promise((resolve) => { pageFrame.contentDocument.readyState === "complete" && pageFrame.contentWindow.location.href !== "about:blank" ? resolve() : pageFrame.addEventListener("load", resolve, { once: true }); });
+const fontState = await pageFrame.contentDocument.fonts.load('16px "Site font"').then((fontFaces) => fontFaces.map(({ status: faceState }) => faceState).join(" ") || "no such font", (loadError) => loadError.name);
+document.getElementById("testReport").innerHTML = "<li></li>";
+document.querySelector("li").textContent = `${fontState === "loaded" ? "PASS" : "FAIL"} the font of the site, ${fontState}`;
+document.documentElement.dataset.testResult = fontState === "loaded" ? "pass" : "fail";
+</script>"""
 OWN_LOGO = '<svg xmlns="http://www.w3.org/2000/svg" width="37" height="20"><rect width="37" height="20"/></svg>'
 
 
@@ -369,6 +378,40 @@ def the_name_and_the_logo_of_a_site():
         check_equal((buildRun.returncode, variableName + " " in buildRun.stderr), (1, True), "%s has no place in the page, %r" % (variableName, buildRun.stderr))
 
 
+def the_font_and_the_colours_of_a_site():
+    for fileName, fileText in (("OFL.txt", "licence"), (".hidden", "x")):
+        write_text(os.path.join(workFolder, "sources/site/own-font", fileName), fileText)
+    shutil.copy("/System/Library/Fonts/Supplemental/Arial.ttf", os.path.join(workFolder, "sources/site/own-font/Own-wght.ttf"))
+    write_text(os.path.join(workFolder, "tone/styles/saturate-style.awk"), read_text(os.path.join(webFolder, "ui-mlt-library/styles/saturate-style.awk")))
+    redStyle, greyStyle = ("body { color: #ff0000; background-color: %s; }\n" % groundColour for groundColour in ("#ff0000", "#7f7f7f"))
+    ownFiles = {**BRAND_FILES, "errors/gone.html": BRAND_FILES["gone.html"].replace('"css/', '"../css/').replace('"i/', '"../i/'), "css/mlt-style-soft.css": redStyle, "css/mlt-style-baseline.css": redStyle}
+    toneVariables = {"SHOP_DOMAIN": "site.example", "SHOP_FONT": "site/own-font/Own-wght.ttf", "SHOP_SATURATION": "0", "MDSC_SOURCE": BRAND_VARIABLES["MDSC_SOURCE"]}
+    buildRun, otherFolder = build_small("tone", ownFiles, {"prefix": "SHOP", "statusPages": {"404": "errors/gone.html"}}, {}, toneVariables)
+    check_equal((buildRun.returncode, buildRun.stderr), (0, ""), "the build")
+    hostFolder = os.path.join(os.path.dirname(otherFolder), "site.example")
+    versionName = read_files(hostFolder, "shop-worker.js")["version"]
+    versionFolder = os.path.join(hostFolder, "www", versionName)
+    check_equal([re.findall(r'<link rel="stylesheet" href="([^"]*)"', read_text(os.path.join(hostFolder, "www", pageName)))[-1] for pageName in ("index.html", "errors/gone.html")], ["./%s/site-font/site-font.css" % versionName, "/%s/site-font/site-font.css" % versionName], "each page takes the font last")
+    check_equal(names_under(os.path.join(versionFolder, "site-font")), ["OFL.txt", "Own-wght.ttf", "site-font.css"], "the folder of the font with its licence")
+    fontText = read_text(os.path.join(versionFolder, "site-font/site-font.css"))
+    check_equal(('url("./Own-wght.ttf")' in fontText, '--ui-font: "Site font"' in fontText), (True, True), "the font is named, %r" % fontText)
+    check_equal([read_text(os.path.join(versionFolder, "css/mlt-style-%s.css" % lookName)) for lookName in ("baseline", "soft")], [greyStyle, redStyle], "the look of the page is paler, its texts and the other look are not")
+    check_equal([fileHash for fileAddress, fileHash in read_files(hostFolder, "shop-worker.js")["files"].items() if fileAddress.endswith("baseline.css")], [hash_of(greyStyle.encode())], "the hash is of the paler one")
+    check_equal(open_built(hostFolder, FONT_CHECK_PAGE), (["PASS", "PASS the font of the site, loaded"], []), "in the browser")
+    build_small("tone", ownFiles, {"prefix": "SHOP"}, {}, {**toneVariables, "SHOP_LOOK": "soft", "SHOP_SATURATION": "100", "SHOP_CDN": "https://cdn.example/"})
+    versionName = read_files(hostFolder, "shop-worker.js")["version"]
+    check_equal(read_text(os.path.join(hostFolder, "www", versionName, "css/mlt-style-soft.css")), redStyle, "at 100 nothing changes")
+    check_equal(('<link rel="stylesheet" href="https://cdn.example/%s/site-font/site-font.css" integrity="sha256-' % versionName) in read_text(os.path.join(hostFolder, "www/index.html")), True, "a CDN has the font too")
+    for variableName, variableText in (("SHOP_FONT", "site/own-font/gone.ttf"), ("SHOP_FONT", "Own-wght.ttf"), ("SHOP_FONT", "site/own-font/OFL.txt"), ("SHOP_FONT", 'site/own-font/a".ttf'), ("SHOP_SATURATION", "101"), ("SHOP_SATURATION", "17%"), ("SHOP_SATURATION", "007")):
+        buildRun, _ = build_small("refused-tone", ownFiles, {"prefix": "SHOP"}, {}, {**toneVariables, variableName: variableText})
+        check_equal((buildRun.returncode, variableName + " " in buildRun.stderr, "Traceback" in buildRun.stderr, os.path.exists(os.path.join(workFolder, "refused-tone/out"))), (1, True, False, False), "%s=%s, %r" % (variableName, variableText, buildRun.stderr))
+    write_text(os.path.join(workFolder, "refused-tone/styles/saturate-style.awk"), read_text(os.path.join(workFolder, "tone/styles/saturate-style.awk")))
+    libraryStyle = {"index.html": SERVICE_PAGE.replace("<script", '<link rel="stylesheet" href="lib261/mlt-style-soft.css"><script'), "lib261/mlt-style-soft.css": redStyle, "lib261/library-files.txt": "%s lib261/index.js\n%s lib261/mlt-style-soft.css\n" % (hash_of(b"export const el = 1;\n"), hash_of(redStyle.encode()))}
+    for caseName, fileTexts, siteVariables, expectedCode in (("no style in the page", {"index.html": SERVICE_PAGE}, {}, 1), ("the style of a CDN is not of this site", libraryStyle, {"SHOP_LIBRARIES": "https://cdn.example/"}, 1), ("the control: the same style beside the page", libraryStyle, {}, 0)):
+        buildRun, _ = build_small("refused-tone", fileTexts, {"prefix": "SHOP"}, {}, {"SHOP_DOMAIN": "site.example", "SHOP_SATURATION": "0", **siteVariables})
+        check_equal((buildRun.returncode, "SHOP_SATURATION " in buildRun.stderr, "Traceback" in buildRun.stderr), (expectedCode, expectedCode == 1, False), "%s, %r" % (caseName, buildRun.stderr))
+
+
 def what_a_site_may_not_say():
     for variableName, variableText in (
         ("SHOP_DOMAIN", "https://site.example"), ("SHOP_DOMAIN", "../up"), ("SHOP_LIBRARIES", "http://cdn.example/"), ("SHOP_LIBRARIES", "https://cdn.example"), ("SHOP_LIBRARIES", "https://cdn.example/;sandbox/"), ("SHOP_CDN", "https://cdn.example/shop"), ("SHOP_CDN", "http://cdn.example/"), ("SHOP_SERVICE", "api.example"), ("SHOP_SERVICE", "ws://api.example"),
@@ -419,7 +462,7 @@ def what_the_build_refuses():
 
 shutil.rmtree(workFolder, ignore_errors=True)
 try:
-    for testCase in (what_stands_where, the_version_is_of_the_content, the_policy_of_a_host, a_page_for_a_status, the_values_of_a_host, a_site_from_its_variables, all_files_from_a_cdn, the_name_and_the_logo_of_a_site, what_a_site_may_not_say, what_the_build_refuses, the_example_for_two_hosts, a_policy_that_refuses_is_heard):
+    for testCase in (what_stands_where, the_version_is_of_the_content, the_policy_of_a_host, a_page_for_a_status, the_values_of_a_host, a_site_from_its_variables, all_files_from_a_cdn, the_name_and_the_logo_of_a_site, the_font_and_the_colours_of_a_site, what_a_site_may_not_say, what_the_build_refuses, the_example_for_two_hosts, a_policy_that_refuses_is_heard):
         try:
             testCase()
             reportLines.append("PASS " + testCase.__name__.replace("_", " "))

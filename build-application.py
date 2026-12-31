@@ -11,6 +11,7 @@ import os
 import posixpath
 import re
 import shutil
+import subprocess
 import sys
 import urllib.parse
 
@@ -28,7 +29,9 @@ SITE_SETTINGS = {
     **{endingName: (SITE_TEXT % mostLetters, "one line of at most %d letters with none of | & < > \" ' \\" % mostLetters) for endingName, mostLetters in (("NAME", 40), ("SHORT", 12), ("ABOUT", 200))},
     "COLOUR": SITE_COLOUR, "BACKGROUND": SITE_COLOUR,
     "LANGUAGE": ("[a-z]+", "a language in small letters"), "LOOK": ("[a-z0-9-]+", "a style in small letters"),
-    "MARK": (r".+\.svg", "the path of an .svg file")
+    "MARK": (r".+\.svg", "the path of an .svg file"),
+    "FONT": (r".+/[A-Za-z0-9._-]+\.(woff2?|ttf|otf)", "the path of a .woff2, .woff, .ttf or .otf file in a folder of its own, its name of letters, digits, dots and dashes"),
+    "SATURATION": ("100|[1-9]?[0-9]", "a whole number from 0 to 100")
 }
 ## the lists, with commas or line breaks between the origins, and the part of the policy that each one opens
 SITE_DIRECTIVES = {"FRAMES": "frame-src", "IMAGES": "img-src", "CONNECTS": "connect-src", "SCRIPTS": "script-src", "STYLES": "style-src"}
@@ -157,9 +160,10 @@ def file_of(ownerPath, fileAddress):
     stop_build("%s names %s, which is not there" % (ownerPath, fileAddress))
 
 
-## what the site has in place of a file of the application, by the name of that file
+## what the site has in place of a file of the application, or beside them, by the name of that file
 siteFiles, dressedPages = {}, {}
 if siteTexts:
+    sourceFolder = os.environ.get("MDSC_SOURCE") or os.path.dirname(settingsPath)
     firstText = read_bytes(pagePath).decode()
     titleMatch = re.search(r"<title>\s*([^<]*?)\s*</title>", firstText, re.I)
     if "NAME" in siteTexts and not (titleMatch and titleMatch[1]):
@@ -170,7 +174,7 @@ if siteTexts:
         if not markMatch:
             stop_build("%s_MARK has no place: %s names no .svg with <link rel=\"icon\">" % (sitePrefix, pagePath))
         markStem = file_of(pagePath, markMatch[1])[1][:-4]
-        siteStem = os.path.join(os.environ.get("MDSC_SOURCE") or os.path.dirname(settingsPath), siteTexts["MARK"])[:-4]
+        siteStem = os.path.join(sourceFolder, siteTexts["MARK"])[:-4]
         if not os.path.isfile(siteStem + ".svg"):
             stop_build("%s_MARK names %s.svg, which is not there" % (sitePrefix, siteStem))
         for ownPath, ownName in list(ownPaths.items()):
@@ -181,6 +185,13 @@ if siteTexts:
                 else:
                     print("build-application.py: %s_MARK has no %s beside it, and that icon is left out" % (sitePrefix, os.path.basename(sitePath)), file=sys.stderr)
                     goneNames.add(ownName)
+    if "FONT" in siteTexts:
+        fontFolder, fontName = os.path.split(os.path.join(sourceFolder, siteTexts["FONT"]))
+        if not os.path.isfile(os.path.join(fontFolder, fontName)):
+            stop_build("%s_FONT names %s, which is not there" % (sitePrefix, os.path.join(fontFolder, fontName)))
+        siteFiles.update({"site-font/" + fileName: read_bytes(os.path.join(fontFolder, fileName)) for fileName in sorted(os.listdir(fontFolder)) if not fileName.startswith(".") and os.path.isfile(os.path.join(fontFolder, fileName))})
+        siteFiles["site-font/site-font.css"] = ('@font-face { font-family: "Site font"; src: url("%s"); font-weight: 100 900; }\n:root { --ui-font: "Site font", system-ui, sans-serif; }\n' % fontName).encode()
+        ownPaths.update({os.path.join(appFolder, fileName): fileName for fileName in siteFiles if fileName.startswith("site-font/")})
     for shownName in shownNames:
         shownPath = os.path.join(appFolder, shownName)
         shownText = read_bytes(shownPath).decode()
@@ -195,6 +206,12 @@ if siteTexts:
         ## the name stands in what is read, never in a name that the code knows
         if "NAME" in siteTexts:
             shownText = re.sub(r""">[^<]*|\s(?:alt|title|content|aria-label)=(?:"[^"]*"|'[^']*')""", lambda textMatch: re.sub(r"(?<!\w)%s(?!\w)" % re.escape(titleMatch[1]), siteTexts["NAME"], textMatch[0]), shownText)
+        if "FONT" in siteTexts:
+            sheetEnds = [linkMatch.end() for linkMatch in re.finditer(r"""<link\b(?=[^>]*\srel=["']stylesheet["'])[^>]*>""", shownText, re.I)]
+            if not sheetEnds and shownName == pageName:
+                stop_build("%s_FONT has no place: %s names no stylesheet" % (sitePrefix, shownPath))
+            if sheetEnds:
+                shownText = '%s<link rel="stylesheet" href="%s">%s' % (shownText[:sheetEnds[-1]], posixpath.relpath("site-font/site-font.css", posixpath.dirname(shownName) or "."), shownText[sheetEnds[-1]:])
         dressedPages[shownName] = re.sub(r"""<link\b[^>]*?\shref=["']([^"']+)["'][^>]*>""", lambda linkMatch: "" if goneNames and (file_of(shownPath, linkMatch[1]) or (0, ""))[1] in goneNames else linkMatch[0], shownText, flags=re.I)
     for goneName in goneNames:
         del ownPaths[os.path.join(appFolder, goneName)]
@@ -205,7 +222,7 @@ ownTexts, usedFolders = {}, set()
 for ownPath, ownName in ownPaths.items():
     addressShape = ADDRESS_SHAPES.get(os.path.splitext(ownPath)[1])
     if addressShape:
-        ownTexts[ownName] = ownText = dressedPages.get(ownName) or read_bytes(ownPath).decode()
+        ownTexts[ownName] = ownText = dressedPages.get(ownName) or (siteFiles.get(ownName) or read_bytes(ownPath)).decode()
         hostMatch = not ownPath.endswith(".html") and HOST_NAME.search(ownText)
         if hostMatch:
             stop_build("%s names the host %s, and the file is the same for every host. Put the name into the `values` of the host" % (ownPath, hostMatch[0]))
@@ -311,6 +328,17 @@ for hostName, hostSettings in buildSettings["hosts"].items():
     movedFiles = {ownName: move_addresses(ownName).encode() if ownName in ownTexts else siteFiles.get(ownName) or read_bytes(ownPath) for ownPath, ownName in ownPaths.items() if ownName not in fixedNames}
     if not libraryAddress:
         movedFiles.update({libraryName: read_bytes(libraryPath) for libraryName, libraryPath in usedLibraryPaths.items()})
+    ## the look of the page is paler under its own name, so whatever chooses a look finds it
+    if siteTexts.get("SATURATION", "100") != "100":
+        lookMatch = re.search(r"""\shref=["']([^"']*\bmlt-style-[a-z0-9-]+\.css)["']""", dressedPages[pageName], re.I)
+        lookName = lookMatch and file_of(pagePath, lookMatch[1])[1]
+        awkPath = next((awkPath for awkPath in (os.path.normpath(os.path.join(os.path.dirname(settingsPath), rootText, "../styles/saturate-style.awk")) for rootText in buildSettings.get("libraries", ["."])) if os.path.isfile(awkPath)), None)
+        if lookName not in movedFiles or not awkPath:
+            stop_build("%s_SATURATION has no place: %s" % (sitePrefix, "%s names no mlt-style-….css" % pagePath if not lookName else "%s comes from a CDN, and is the same for everyone there" % lookName if awkPath else "no project of the `libraries` has styles/saturate-style.awk"))
+        styleRun = subprocess.run(["awk", "-f", awkPath], input=movedFiles[lookName], capture_output=True, env={**os.environ, "LC_ALL": "C", "STYLE_SATURATION": siteTexts["SATURATION"]})
+        if styleRun.returncode:
+            stop_build("%s: %s" % (awkPath, styleRun.stderr.decode(errors="replace").strip()))
+        movedFiles[lookName] = styleRun.stdout
     stableFiles = {stableName: siteFiles.get(stableName) or read_bytes(os.path.join(appFolder, stableName)) for stableName in sorted(stableNames - {pageName, workerName})}
     fileHashes = {(cdnAddress or "./") + "\0/" + fileName: hash_of(fileBytes) for fileName, fileBytes in movedFiles.items()}
     fileHashes.update({"./" + manifestName: hash_of(stableFiles[manifestName]) for manifestName in manifestNames})

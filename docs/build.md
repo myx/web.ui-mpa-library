@@ -8,7 +8,7 @@ Audience: developers who bring an application to its host.
 python3 build-application.py shop/application-build.json built/
 ```
 
-It compiles nothing and needs nothing but Python 3. For each host it writes:
+It compiles nothing and needs nothing but Python 3, and `awk` for `SATURATION`. For each host it writes:
 
 | What | For what |
 |---|---|
@@ -79,6 +79,8 @@ The first part of each name is the `prefix` of the application. The ending means
 | `COLOUR`, `BACKGROUND` | The theme colour, and the colour while the installed application starts, as `#rrggbb` | Those of the application |
 | `LANGUAGE` | The language of the page before its script runs | That of the page |
 | `LOOK` | The style before a person or a setup chooses one, such as `soft` | The one that the page names |
+| `FONT` | A font file, alone in a folder with its licence, see [below](#the-font-and-the-colours-of-a-site) | The font of the style |
+| `SATURATION` | How many per cent of its colour that style keeps, from `0` to `100` | `100` |
 
 - With `DOMAIN` the build is for this site alone, and leaves the `hosts` of the settings file out.
 - A list has commas or line breaks between its origins. Each is `https://` and a host, with a port where it needs one. `CONNECTS` takes `wss://` too.
@@ -106,6 +108,12 @@ The build puts them in where the application has its own, in the page, in the pa
 - The path of `MARK` begins at the folder of the sources in `MDSC_SOURCE`, which the prepare stage sets. With none it begins at the folder of the settings file.
 - **Language and look.** The build changes the address of each `…-lang-<language>.css` and `mlt-style-<look>.css` of the page. It refuses one that is not there.
 - Of the `<meta>` tags, it fills `application-name`, `apple-mobile-web-app-title`, `description` and `theme-color` where the page has them.
+
+### The font and the colours of a site
+
+- **Font.** `FONT` is a `.woff2`, `.woff`, `.ttf` or `.otf` file, and its path begins where that of `MARK` does. All files of its folder are served as `site-font/`, so keep nothing there but the font and its licence. Each page gets one more stylesheet that names the font in `--ui-font`. A font that the application sets on an element itself wins over it.
+- **Colours.** The build makes the style of the page paler, under its own name. The other styles stay as they are, and so do texts, pictures and the marks of a state. The program for it is `styles/saturate-style.awk` of `ui-mlt-library`, so one of the `libraries` has to be the `src/` of that project.
+- A style that comes from the CDN of `LIBRARIES` is the same for every site, so `SATURATION` is refused with it.
 
 ## What it does
 

@@ -126,7 +126,7 @@ web-applications/shop.example/www/
 web-applications/shop.example/headers.json
 ```
 
-The host then says where those files go, such as `image-install:deploy-sync-files:web-applications:/usr/local/www/applications`. Setting up its web server is the work of its own install step.
+The host then says where those files go, such as `image-install:deploy-sync-files:web-applications:/usr/local/www/applications`. Setting up its web server is the work of its own install step. A host that names no application gets no such folder.
 
 - Give `PAGE` with `ensure`. Two applications with one prefix then show, and the prepare stops. With `define` the later one wins without a word.
 - The prepare stops too where two applications have one `DOMAIN`, where a folder or a `DOMAIN` is missing, where the settings file has another `prefix`, and at any fault that the build finds. Nothing reaches the host then.

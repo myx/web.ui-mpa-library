@@ -20,3 +20,5 @@ for pageVariable in $( compgen -e ) ; do
 	## with another prefix the build has read none of these variables, and has made its own hosts
 	[ -d "./${!domainVariable}/www" ] || StopPrepare "$pageVariable names $pageFolder, whose application-build.json has another prefix"
 done
+## the prepare stage made this folder for the applications, and a host may have none
+[ -n "$( ls -A )" ] || rmdir "$PWD"

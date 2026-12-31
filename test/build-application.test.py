@@ -427,14 +427,14 @@ def the_applications_of_a_host():
         shutil.rmtree(outputFolder, ignore_errors=True)
         os.makedirs(outputFolder)
         hostRun = subprocess.run(["/bin/bash"], input=read_text(prepareFile), cwd=outputFolder, capture_output=True, text=True, env={"PATH": os.environ["PATH"], "MDSC_SOURCE": sourceFolder, **hostVariables})
-        return hostRun, sorted(os.listdir(outputFolder))
+        return hostRun, sorted(os.listdir(outputFolder)) if os.path.exists(outputFolder) else None
 
     twoSites = {"SHOP_PAGE": "shop", "SHOP_DOMAIN": "site.example", "SHOP_NAME": "Bücher Co", "STALL_PAGE": "stall", "STALL_DOMAIN": "second.example", "OTHER_PAGE": "other", "OTHER_DOMAIN": "other.example"}
     hostRun, siteNames = prepare_host(**twoSites)
     check_equal((hostRun.returncode, hostRun.stderr, siteNames), (0, "", ["second.example", "site.example"]), "two applications, and one that is not built here")
     check_equal([re.search("<title>(.*?)</title>", read_text(os.path.join(outputFolder, siteName, "www/index.html")))[1] for siteName in siteNames], ["Shop", "Bücher Co"], "each has the variables of its own prefix")
     hostRun, siteNames = prepare_host(MAN_PAGE="less -R")
-    check_equal((hostRun.returncode, hostRun.stderr, siteNames), (0, "", []), "a host with no application")
+    check_equal((hostRun.returncode, hostRun.stderr, siteNames), (0, "", None), "a host with no application, and no empty folder for it")
     for caseName, hostVariables, expectedWords in (
             ("one DOMAIN for two applications", {"STALL_DOMAIN": "site.example"}, "STALL_DOMAIN is site.example"),
             ("one prefix for two applications", {"SHOP_PAGE": "shop\nstall"}, "SHOP_PAGE names more than one"),

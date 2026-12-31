@@ -32,7 +32,7 @@ transport.addEventListener("session", () => keptFiles.look());
 |---|---|
 | `start()` | Registers the worker, and says whether the browser keeps the files. Where it does not, the application runs all the same |
 | `reloadPage`, `workerHost`, `cacheStore`, given to the constructor | Other ways to load the page, to register the worker and to keep files, as for a test |
-| `offerVersion()`, given by the application | A new version is there whole. The first one of a browser is not offered. Show the offer on every screen, the one for nobody signed in too: until it is taken, a reload goes on with the kept version |
+| `offerVersion()`, given by the application | A new version is there whole. The first one of a browser is not offered. Show the offer on every screen, the one for nobody signed in too, as with `plane.showLine` of MLT: until it is taken, a reload goes on with the kept version |
 | `startVersion()` | Starts the new version, and loads the page anew once it runs. The command `new-version` of `pageCommands` asks before it where something typed is not sent |
 | `look()` | Looks for a new version. With no network nothing happens |
 | `drop()` | Drops the worker and every kept version, and nothing of another application |

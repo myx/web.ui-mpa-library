@@ -126,7 +126,7 @@ shopApp.start();
 | `viewFields` | The fields of `ViewState`: what is open and chosen |
 | `views` | What `ServiceViews` takes: `screens`, `windows`, `commands`, `offerView` |
 | `lastLists` | `readPerson` and `openLists` of `KeptLists` |
-| `files` | What `KeptFiles` takes |
+| `files` | What `KeptFiles` takes. Without `offerVersion` a new version is offered by `plane.showLine`, in a line on every screen |
 | `install` | What `InstallOffer` takes, and `readSteps(word)` for the text of the steps by hand |
 | `hasUnsent()` | Whether a person typed something that is not sent. It is then asked about before a sign-out and a new version |
 | `tellRefusal(error)` | Hears of each refusal. Without it the dialog `error` opens |

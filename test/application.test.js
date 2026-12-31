@@ -35,6 +35,7 @@ const openApp = async ({ startAnswer = null, answers = {}, answerBox = () => und
 	const plane = {
 		view: { takeMessage: () => false },
 		showConnection() {},
+		showLine: (lineId, { level, command }) => tellLog.push(`line ${lineId} ${level} ${command}`),
 		openState: (stateName) => tellLog.push(`state ${stateName}`),
 		openDialog: async (dialogId, dialogData) => { tellLog.push(`box ${dialogId}`); return answerBox(dialogId, dialogData); },
 		onCommand: (commandTaker) => commandTakers.push(commandTaker),
@@ -307,6 +308,17 @@ const testCases = {
 		await press("new-version");
 		assertEqual(isAsking, false, "the question of the browser");
 		app.transport.close();
+	},
+
+	async "a new version is offered in a line with nobody signed in, unless the application offers it itself"() {
+		const fakeRegistration = () => Object.assign(new EventTarget(), { waiting: {}, installing: null, active: {}, update: async () => {} });
+		const files = { workerUrl: "/w.js", filesName: "test", workerHost: { register: async () => fakeRegistration() } };
+		const guestApp = await openApp({ files });
+		assertEqual(guestApp.tellLog.filter((toldText) => toldText.startsWith("line")), ["line new-version info new-version"], "the line");
+		const ownOffers = [], ownApp = await openApp({ files: { ...files, offerVersion: () => ownOffers.push("own") } });
+		assertEqual([ownOffers, ownApp.tellLog.filter((toldText) => toldText.startsWith("line"))], [["own"], []], "an offer of the application");
+		guestApp.app.transport.close();
+		ownApp.app.transport.close();
 	},
 
 	async "kept files start with the application, and are looked at when the service answers"() {

@@ -7,7 +7,10 @@ ObjC.import("WebKit");
 function run([pageAddress]) {
 	// no icon in the Dock, and no window
 	$.NSApplication.sharedApplication.setActivationPolicy($.NSApplicationActivationPolicyProhibited);
-	const pageView = $.WKWebView.alloc.initWithFrameConfiguration($.NSMakeRect(0, 0, 1300, 900), $.WKWebViewConfiguration.new);
+	const pageSettings = $.WKWebViewConfiguration.new;
+	// a page that is not on the screen runs its timers once a second. The public inactiveSchedulingPolicy does not change that.
+	pageSettings.preferences.setValueForKey(false, "hiddenPageDOMTimerThrottlingEnabled");
+	const pageView = $.WKWebView.alloc.initWithFrameConfiguration($.NSMakeRect(0, 0, 1300, 900), pageSettings);
 	pageView.loadRequest($.NSURLRequest.requestWithURL($.NSURL.URLWithString(pageAddress)));
 	const waitTurn = () => $.NSRunLoop.currentRunLoop.runUntilDate($.NSDate.dateWithTimeIntervalSinceNow(0.1));
 	const lastMoment = Date.now() + 60000;

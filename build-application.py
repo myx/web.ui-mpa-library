@@ -359,12 +359,12 @@ for hostName, hostSettings in buildSettings["hosts"].items():
     if not libraryAddress:
         movedFiles.update({libraryName: read_bytes(libraryPath) for libraryName, libraryPath in usedLibraryPaths.items()})
     ## the look of the page changes under its own name, so whatever chooses a look finds it
+    lookMatch = re.search(r"""\shref=["']([^"']*\bmlt-style-[a-z0-9-]+\.css)["']""", shownTexts[pageName], re.I)
+    lookName = lookMatch and file_of(pagePath, lookMatch[1])[1]
     for awkName, stepVariables in STYLE_STEPS:
         saidEndings = [endingName for endingName in stepVariables if siteTexts.get(endingName, "100") != "100"]
         if not saidEndings:
             continue
-        lookMatch = re.search(r"""\shref=["']([^"']*\bmlt-style-[a-z0-9-]+\.css)["']""", shownTexts[pageName], re.I)
-        lookName = lookMatch and file_of(pagePath, lookMatch[1])[1]
         awkPath = next((awkPath for awkPath in (os.path.normpath(os.path.join(os.path.dirname(settingsPath), rootText, "../styles", awkName)) for rootText in buildSettings.get("libraries", ["."])) if os.path.isfile(awkPath)), None)
         if lookName not in movedFiles or not awkPath:
             stop_build("%s_%s has no place: %s" % (sitePrefix, saidEndings[0], "%s names no mlt-style-….css" % pagePath if not lookName else "%s comes from a CDN, and is the same for everyone there" % lookName if awkPath else "no project of the `libraries` has styles/%s" % awkName))

@@ -222,7 +222,7 @@ ownTexts, usedFolders = {}, set()
 for ownPath, ownName in ownPaths.items():
     addressShape = ADDRESS_SHAPES.get(os.path.splitext(ownPath)[1])
     if addressShape:
-        ownTexts[ownName] = ownText = dressedPages.get(ownName) or (siteFiles.get(ownName) or read_bytes(ownPath)).decode()
+        ownTexts[ownName] = ownText = dressedPages.get(ownName) or (siteFiles[ownName] if ownName in siteFiles else read_bytes(ownPath)).decode()
         hostMatch = not ownPath.endswith(".html") and HOST_NAME.search(ownText)
         if hostMatch:
             stop_build("%s names the host %s, and the file is the same for every host. Put the name into the `values` of the host" % (ownPath, hostMatch[0]))
@@ -325,7 +325,7 @@ for hostName, hostSettings in buildSettings["hosts"].items():
 
         return ADDRESS_SHAPES[os.path.splitext(ownName)[1]].sub(move_address, ownTexts[ownName])
 
-    movedFiles = {ownName: move_addresses(ownName).encode() if ownName in ownTexts else siteFiles.get(ownName) or read_bytes(ownPath) for ownPath, ownName in ownPaths.items() if ownName not in fixedNames}
+    movedFiles = {ownName: move_addresses(ownName).encode() if ownName in ownTexts else siteFiles[ownName] if ownName in siteFiles else read_bytes(ownPath) for ownPath, ownName in ownPaths.items() if ownName not in fixedNames}
     if not libraryAddress:
         movedFiles.update({libraryName: read_bytes(libraryPath) for libraryName, libraryPath in usedLibraryPaths.items()})
     ## the look of the page is paler under its own name, so whatever chooses a look finds it

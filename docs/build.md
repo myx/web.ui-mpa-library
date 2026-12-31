@@ -289,3 +289,4 @@ It ends with one line and writes nothing where:
 - Copy `www/` over what is there, and leave the older folders of versions for some days. Where the copy deletes them, [name them to the build](#the-versions-before).
 - Copy the folder of the version first, and the page and the worker last.
 - Publish what comes from a CDN before a page that names it. The list says which files the page needs.
+- Some servers answer `index.html` with a redirect to its folder. Where such a server has `index.html` as the index of that folder too, the page leads to itself for ever. Give the page another name as you copy it there, and name that file as the index.

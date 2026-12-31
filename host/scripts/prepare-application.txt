@@ -5,7 +5,11 @@ for pageVariable in $( compgen -e ) ; do
 	case "$pageVariable" in ?*_PAGE) ;; *) continue ;; esac
 	domainVariable="${pageVariable%_PAGE}_DOMAIN"
 	pageFolder="${!pageVariable}"
-	case "$pageFolder" in *[[:space:]]* | *\\*) StopPrepare "$pageVariable names more than one folder, so two applications share a prefix: $pageFolder" ;; esac
+	## a variable of another kind, such as MAN_PAGE="less -R", has no DOMAIN beside it and names no application
+	case "$pageFolder" in *[[:space:]]* | *\\*)
+		[ -z "${!domainVariable:-}" ] && [ ! -f "$MDSC_SOURCE/${pageFolder%%[[:space:]\\]*}/application-build.json" ] || StopPrepare "$pageVariable names more than one folder, so two applications share a prefix: $pageFolder"
+		continue
+	esac
 	if [ ! -f "$MDSC_SOURCE/$pageFolder/application-build.json" ] ; then
 		[ -z "${!domainVariable:-}" ] || [ -d "$MDSC_SOURCE/$pageFolder" ] || StopPrepare "$pageVariable names $pageFolder, which is not in the sources"
 		continue

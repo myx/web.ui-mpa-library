@@ -433,11 +433,12 @@ def the_applications_of_a_host():
     hostRun, siteNames = prepare_host(**twoSites)
     check_equal((hostRun.returncode, hostRun.stderr, siteNames), (0, "", ["second.example", "site.example"]), "two applications, and one that is not built here")
     check_equal([re.search("<title>(.*?)</title>", read_text(os.path.join(outputFolder, siteName, "www/index.html")))[1] for siteName in siteNames], ["Shop", "Bücher Co"], "each has the variables of its own prefix")
-    hostRun, siteNames = prepare_host(MAN_PAGE="less")
+    hostRun, siteNames = prepare_host(MAN_PAGE="less -R")
     check_equal((hostRun.returncode, hostRun.stderr, siteNames), (0, "", []), "a host with no application")
     for caseName, hostVariables, expectedWords in (
             ("one DOMAIN for two applications", {"STALL_DOMAIN": "site.example"}, "STALL_DOMAIN is site.example"),
             ("one prefix for two applications", {"SHOP_PAGE": "shop\nstall"}, "SHOP_PAGE names more than one"),
+            ("one prefix for two applications, and no DOMAIN", {"SHOP_PAGE": "shop\nstall", "SHOP_DOMAIN": ""}, "SHOP_PAGE names more than one"),
             ("the prefix of another application", {"SHOP_PAGE": "stall"}, "SHOP_PAGE names stall"),
             ("a folder that is not there", {"SHOP_PAGE": "shops"}, "SHOP_PAGE names shops"),
             ("no DOMAIN", {"SHOP_DOMAIN": ""}, "SHOP_DOMAIN, the host name"),

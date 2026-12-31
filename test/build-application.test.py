@@ -421,6 +421,9 @@ def all_files_from_a_cdn():
     check_equal(read_text(os.path.join(hostFolder, "www", versionName, "parts/cart.js")), 'import { el } from "../lib261/index.js";\n', "the files of the version find each other wherever it stands")
     hostHeaders = json.loads(read_text(os.path.join(hostFolder, "headers.json")))
     check_equal([re.search(r"(?:script-src|connect-src) ([^;]*)", hostHeaders[addressName]["Content-Security-Policy"].replace("script-src 'self'; ", "")).group(1) for addressName in ("./", "shop-worker.js")], ["'self' https://cdn.example/shop/"] * 2, "the policy of the page and of the worker")
+    for testAddress in ("http://127.0.0.1:8265/shop/", "http://localhost/"):
+        testRun, testFolder = build_small("away", cdnFiles, cdnSettings, {}, {"SHOP_DOMAIN": "site.example", "SHOP_CDN": testAddress})
+        check_equal((testRun.returncode, testRun.stderr, testAddress in read_text(os.path.join(os.path.dirname(testFolder), "site.example/www/index.html"))), (0, "", True), "an address of this machine is taken for a test")
     build_small("away", cdnFiles, cdnSettings, {}, {"SHOP_DOMAIN": "site.example", "SHOP_CDN": "https://cdn.example/shop/", "SHOP_LIBRARIES": "https://libraries.example/"})
     appFiles = read_files(hostFolder, "shop-worker.js")
     check_equal(sorted(fileAddress for fileAddress in appFiles["files"] if "lib261" in fileAddress or "cart" in fileAddress), ["https://cdn.example/shop/%s/parts/cart.js" % appFiles["version"], "https://libraries.example/lib261/index.js"], "LIBRARIES counts for the libraries")
@@ -611,7 +614,7 @@ def the_applications_of_a_host():
 
 def what_a_site_may_not_say():
     for variableName, variableText in (
-        ("SHOP_DOMAIN", "https://site.example"), ("SHOP_DOMAIN", "../up"), ("SHOP_LIBRARIES", "http://cdn.example/"), ("SHOP_LIBRARIES", "https://cdn.example"), ("SHOP_LIBRARIES", "https://cdn.example/;sandbox/"), ("SHOP_CDN", "https://cdn.example/shop"), ("SHOP_CDN", "http://cdn.example/"), ("SHOP_SERVICE", "api.example"), ("SHOP_SERVICE", "ws://api.example"),
+        ("SHOP_DOMAIN", "https://site.example"), ("SHOP_DOMAIN", "../up"), ("SHOP_LIBRARIES", "http://cdn.example/"), ("SHOP_LIBRARIES", "https://cdn.example"), ("SHOP_LIBRARIES", "https://cdn.example/;sandbox/"), ("SHOP_CDN", "https://cdn.example/shop"), ("SHOP_CDN", "http://cdn.example/"), ("SHOP_CDN", "http://localhost.example/"), ("SHOP_SERVICE", "api.example"), ("SHOP_SERVICE", "ws://api.example"),
         ("SHOP_IMAGES", "https://photo.example/a"), ("SHOP_IMAGES", "https://*.example"), ("SHOP_IMAGES", "wss://photo.example"), ("SHOP_IMAGES", "https://a.example\\\\\\,https://b.example"), ("SHOP_CONNECTS", "http://events.example"),
         ("SHOP_FRAMES", "https://help.example; script-src *"), ("SHOP_SCRIPTS", "'unsafe-inline'"), ("SHOP_STYLES", "*"),
         ("SHOP_VERSIONS", "site/before\nsite/after"), ("SHOP_VALUE_SERVICE", "https://api.example"), ("SHOP_VALUE_DESCRIPTION", "Lamps"), ("SHOP_VALUE_SIDE", "a<b"), ("SHOP_VALUE_NOWHERE", "left")):

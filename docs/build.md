@@ -271,7 +271,7 @@ It ends with one line and writes nothing where:
 - a file of a library is not the one of its list. Take the folder of one version whole.
 - the page, or a page of a status, holds a script, a style, or an element with `style="…"` or a handler such as `onclick="…"`. Put it into a file of its own.
 - a script names a file against the page, as `fetch("./words.json")`. The files of a version stand in their folder, and the page does not. Write `fetch(new URL("./words.json", import.meta.url))`.
-- the address of a CDN does not begin with `https://` or does not end with `/`. An address of this machine is taken, for a test.
+- the address of a CDN does not begin with `https://` or does not end with `/`. An address of this machine, `http://127.0.0.1` or `http://localhost` with or without a port, is taken for a test, in the variables of a site too.
 - the output folder stands inside the folder of the application, or that of a host was made by no build.
 - a setting has a name that is not in the tables above.
 - a variable of a site is not what its table says, or `DOMAIN` is missing where another one is set. The line names the variable.

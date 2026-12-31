@@ -19,7 +19,8 @@ SETTING_NAMES = {"name", "folder", "page", "worker", "libraries", "leaveOut", "s
 HOST_SETTING_NAMES = {"cdn", "libraries", "service", "allow", "values", "versions"}
 ## what a site says in `<prefix>_<ending>`: the shape of a value, and that shape in words. PAGE is for the one who starts the build
 SITE_ORIGIN = r"https://[a-z0-9]([a-z0-9.-]*[a-z0-9])?(:[0-9]+)?"
-SITE_FOLDER = (SITE_ORIGIN + r"/([A-Za-z0-9._~/-]*/)?", "an address that begins with https:// and ends with /")
+## an address of this machine is for a test
+SITE_FOLDER = ("(" + SITE_ORIGIN + r"|http://(127\.0\.0\.1|localhost)(:[0-9]+)?)/([A-Za-z0-9._~/-]*/)?", "an address that begins with https:// and ends with /")
 SITE_TEXT, SITE_COLOUR = r"""[^|&<>"'\\\x00-\x1f\x7f]{1,%d}""", ("#[0-9A-Fa-f]{6}", "# and six hex digits")
 SITE_SETTINGS = {
     "PAGE": (".*", ""),
@@ -331,7 +332,7 @@ for hostName, hostSettings in buildSettings["hosts"].items():
         stop_build("%s: no setting '%s' of a host is known" % (hostName, unknownNames[0]))
     cdnAddress, libraryAddress = (hostSettings.get(settingName, "") for settingName in ("cdn", "libraries"))
     awayAddresses = list(dict.fromkeys(filter(None, (cdnAddress, libraryAddress))))
-    wrongAddresses = [awayAddress for awayAddress in awayAddresses if not re.match(r"(https://|http://(127\.0\.0\.1|localhost)[:/]).*/$", awayAddress)]
+    wrongAddresses = [awayAddress for awayAddress in awayAddresses if not re.match(r"(https://|http://(127\.0\.0\.1|localhost)(?=[:/])).*/$", awayAddress)]
     if wrongAddresses:
         stop_build("%s: the address of a CDN begins with https:// and ends with /, not %s" % (hostName, wrongAddresses[0]))
     hostValues, filledNames = {**siteMetas, **hostSettings.get("values", {})}, set()

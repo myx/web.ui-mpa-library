@@ -158,6 +158,18 @@ document.documentElement.dataset.testResult = isRight ? "pass" : "fail";
 </script>"""
 
 
+## A frame that may run no script shows what the page has for that. The logo of the site is 37 wide, and that of the application 12.
+LOGO_CHECK_PAGE = """<!doctype html><ul id="testReport"></ul><iframe sandbox="allow-same-origin" src="/"></iframe><iframe sandbox="allow-same-origin" src="/no/such/address"></iframe><script type="module">
+const logoWidths = () => [...document.querySelectorAll("iframe")].map((frameNode) => frameNode.contentDocument?.querySelector("img.logo")?.naturalWidth || 0).join(" ");
+for (const lastMoment = Date.now() + 10000 ; logoWidths() !== "37 37" && Date.now() < lastMoment ;) { await new Promise((resolve) => setTimeout(resolve, 50)); }
+const isRight = logoWidths() === "37 37";
+document.getElementById("testReport").innerHTML = "<li></li>";
+document.querySelector("li").textContent = `${isRight ? "PASS" : "FAIL"} the logo with no script and at an unknown address, ${logoWidths()}`;
+document.documentElement.dataset.testResult = isRight ? "pass" : "fail";
+</script>"""
+OWN_LOGO = '<svg xmlns="http://www.w3.org/2000/svg" width="37" height="20"><rect width="37" height="20"/></svg>'
+
+
 def open_built(hostFolder, checkPage=CHECK_PAGE):
     write_text(os.path.join(hostFolder, "www", "check.html"), checkPage)
     statusPath = os.path.join(hostFolder, "status-pages.json")
@@ -294,6 +306,44 @@ def a_site_from_its_variables():
     check_equal((buildRun.returncode, buildRun.stderr, os.path.isdir(hostFolder)), (0, "", True), "with no variable the hosts of the settings file are built")
 
 
+BRAND_FILES = {
+    "index.html": '<!doctype html><html lang="en"><title>Shop</title><meta name="theme-color" content="#111111"><meta name="description" content="All of the Shop"><meta name="apple-mobile-web-app-title" content="Shop"><link rel="manifest" href="shop.webmanifest"><link rel="icon" href="i/shop.svg"><link rel="apple-touch-icon" href="i/shop-180.png"><link rel="stylesheet" href="css/mlt-style-baseline.css"><link rel="stylesheet" href="shop-lang-en.css"><script type="module" src="shop.js"></script><noscript><img class="logo" src="i/shop.svg" alt="Shop"><p id="Shop">The Shop needs JavaScript, says the Shopkeeper</p></noscript>',
+    "gone.html": '<!doctype html><html lang="en"><title>Gone - Shop</title><link rel="stylesheet" href="css/mlt-style-baseline.css"><img class="logo" src="i/shop.svg" alt="Shop"><a href="/">Shop</a>',
+    "i/shop.svg": OWN_LOGO.replace("37", "12"), "css/mlt-style-baseline.css": "", "css/mlt-style-soft.css": "", "shop-lang-en.css": "", "shop-lang-de.css": "", "i/shop-180.png": "png", "i/shop-512.png": "png",
+    "shop.webmanifest": '{ "id": "/shop/", "name": "Shop", "short_name": "Shop", "start_url": "./", "icons": [{ "src": "i/shop-192.png", "sizes": "192x192" }, { "src": "i/shop-512.png" }, { "src": "i/shop.svg" }] }'
+}
+BRAND_VARIABLES = {
+    "SHOP_DOMAIN": "site.example", "SHOP_NAME": "Größe und Co", "SHOP_SHORT": "Größe", "SHOP_ABOUT": "Lamps, by the piece.", "SHOP_COLOUR": "#0a5CFF", "SHOP_BACKGROUND": "#fafafa",
+    "SHOP_LANGUAGE": "de", "SHOP_LOOK": "soft", "SHOP_MARK": "site/brand/own.svg", "MDSC_SOURCE": os.path.join(workFolder, "sources")
+}
+
+
+def the_name_and_the_logo_of_a_site():
+    for fileName, fileText in (("own.svg", OWN_LOGO), ("own-192.png", "own192"), ("own-180.png", "own180")):
+        write_text(os.path.join(workFolder, "sources/site/brand", fileName), fileText)
+    buildRun, otherFolder = build_small("brand", BRAND_FILES, {"prefix": "SHOP", "statusPages": {"404": "gone.html"}}, {}, BRAND_VARIABLES)
+    check_equal((buildRun.returncode, buildRun.stderr), (0, "build-application.py: SHOP_MARK has no own-512.png beside it, and that icon is left out\n"), "the build")
+    hostFolder = os.path.join(os.path.dirname(otherFolder), "site.example")
+    versionName = read_files(hostFolder, "shop-worker.js")["version"]
+    pageText, goneText = (read_text(os.path.join(hostFolder, "www", pageName)) for pageName in ("index.html", "gone.html"))
+    check_equal(read_metas(pageText), {"theme-color": "#0a5CFF", "description": "Lamps, by the piece.", "apple-mobile-web-app-title": "Größe"}, "what the page says of itself")
+    check_equal([re.findall(textShape, pageText + goneText) for textShape in ("<title>(.*?)</title>", ' lang="(.*?)"', ' alt="(.*?)"', "<p .*?</p>", "<a .*?</a>")], [["Größe und Co", "Gone - Größe und Co"], ["de", "de"], ["Größe und Co", "Größe und Co"], ['<p id="Shop">The Größe und Co needs JavaScript, says the Shopkeeper</p>'], ['<a href="/">Größe und Co</a>']], "the name, the language, and no other word")
+    check_equal(re.findall(r'(?:href|src)="([^"]*)"', pageText), ["shop.webmanifest", "./%s/i/shop.svg" % versionName, "./%s/i/shop-180.png" % versionName, "./%s/css/mlt-style-soft.css" % versionName, "./%s/shop-lang-de.css" % versionName, "./%s/shop.js" % versionName, "./%s/i/shop.svg" % versionName], "the addresses")
+    check_equal([read_text(os.path.join(hostFolder, "www", fileName)) for fileName in ("i/shop.svg", versionName + "/i/shop.svg", "i/shop-192.png", versionName + "/i/shop-180.png")], [OWN_LOGO] * 2 + ["own192", "own180"], "the pictures of the site under the names of the application")
+    check_equal([fileName for fileName in names_under(os.path.join(hostFolder, "www")) if "512" in fileName], [], "no picture of the application is left")
+    check_equal(json.loads(read_text(os.path.join(hostFolder, "www/shop.webmanifest"))), {"id": "/shop/", "name": "Größe und Co", "short_name": "Größe", "start_url": "./", "icons": [{"src": "i/shop-192.png", "sizes": "192x192"}, {"src": "i/shop.svg"}], "description": "Lamps, by the piece.", "theme_color": "#0a5CFF", "background_color": "#fafafa", "lang": "de"}, "the manifest")
+    check_equal(read_files(hostFolder, "shop-worker.js")["files"]["./shop.webmanifest"], hash_of(read_text(os.path.join(hostFolder, "www/shop.webmanifest")).encode()), "the hash of the manifest as it is served")
+    check_equal(open_built(hostFolder, LOGO_CHECK_PAGE), (["PASS", "PASS the logo with no script and at an unknown address, 37 37"], []), "in the browser")
+    build_small("brand", BRAND_FILES, {"prefix": "SHOP"}, {}, {"SHOP_DOMAIN": "site.example", "SHOP_NAME": "Lamps"})
+    check_equal([json.loads(read_text(os.path.join(hostFolder, "www/shop.webmanifest")))[keyName] for keyName in ("name", "short_name")], ["Lamps", "Lamps"], "with no short name the whole name serves")
+    for variableName, variableText in (("SHOP_NAME", "a" * 41), ("SHOP_NAME", "A <b>"), ("SHOP_SHORT", "a" * 13), ("SHOP_ABOUT", "one\ntwo"), ("SHOP_COLOUR", "blue"), ("SHOP_BACKGROUND", "#fff"), ("SHOP_LANGUAGE", "fr"), ("SHOP_LANGUAGE", "../de"), ("SHOP_LOOK", "loud"), ("SHOP_MARK", "site/brand/own.png"), ("SHOP_MARK", "site/brand/gone.svg")):
+        buildRun, _ = build_small("refused-brand", BRAND_FILES, {"prefix": "SHOP"}, {}, {**BRAND_VARIABLES, variableName: variableText})
+        check_equal((buildRun.returncode, variableName + " " in buildRun.stderr, "Traceback" in buildRun.stderr, os.path.exists(os.path.join(workFolder, "refused-brand/out"))), (1, True, False, False), "%s=%s, %r" % (variableName, variableText, buildRun.stderr))
+    for variableName in ("SHOP_LOOK", "SHOP_MARK"):
+        buildRun, _ = build_small("refused-brand", {"index.html": SERVICE_PAGE}, {"prefix": "SHOP"}, {}, {"SHOP_DOMAIN": "site.example", "MDSC_SOURCE": BRAND_VARIABLES["MDSC_SOURCE"], variableName: BRAND_VARIABLES[variableName]})
+        check_equal((buildRun.returncode, variableName + " " in buildRun.stderr), (1, True), "%s has no place in the page, %r" % (variableName, buildRun.stderr))
+
+
 def what_a_site_may_not_say():
     for variableName, variableText in (
         ("SHOP_DOMAIN", "https://site.example"), ("SHOP_DOMAIN", "../up"), ("SHOP_LIBRARIES", "http://cdn.example/"), ("SHOP_LIBRARIES", "https://cdn.example"), ("SHOP_LIBRARIES", "https://cdn.example/;sandbox/"), ("SHOP_SERVICE", "api.example"), ("SHOP_SERVICE", "ws://api.example"),
@@ -343,7 +393,7 @@ def what_the_build_refuses():
 
 shutil.rmtree(workFolder, ignore_errors=True)
 try:
-    for testCase in (what_stands_where, the_version_is_of_the_content, the_policy_of_a_host, a_page_for_a_status, the_values_of_a_host, a_site_from_its_variables, what_a_site_may_not_say, what_the_build_refuses, the_example_for_two_hosts, a_policy_that_refuses_is_heard):
+    for testCase in (what_stands_where, the_version_is_of_the_content, the_policy_of_a_host, a_page_for_a_status, the_values_of_a_host, a_site_from_its_variables, the_name_and_the_logo_of_a_site, what_a_site_may_not_say, what_the_build_refuses, the_example_for_two_hosts, a_policy_that_refuses_is_heard):
         try:
             testCase()
             reportLines.append("PASS " + testCase.__name__.replace("_", " "))

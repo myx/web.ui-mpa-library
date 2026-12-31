@@ -71,6 +71,12 @@ The first part of each name is the `prefix` of the application. The ending means
 | `LIBRARIES` | The address of a CDN that has the libraries | They are copied to the host |
 | `SERVICE` | The address of the service, `https://` or `wss://`. It fills `<meta name="service">` of the page, and the policy allows its host | What the page says |
 | `FRAMES`, `IMAGES`, `CONNECTS`, `SCRIPTS`, `STYLES` | Other hosts whose pages may stand in a frame, and whose pictures, connections, scripts and styles the page may use | None |
+| `NAME`, `SHORT` | The name of the application there, up to 40 letters, and the one under its icon, up to 12 | The name of the application. With no `SHORT`, `NAME` serves |
+| `ABOUT` | What it is, in one line up to 200 letters | What the application says |
+| `MARK` | The logo, an `.svg` file, with its icons beside it, see [below](#the-name-and-the-logo-of-a-site) | That of the application |
+| `COLOUR`, `BACKGROUND` | The theme colour, and the colour while the installed application starts, as `#rrggbb` | Those of the application |
+| `LANGUAGE` | The language of the page before its script runs | That of the page |
+| `LOOK` | The style before a person or a setup chooses one, such as `soft` | The one that the page names |
 
 - With `DOMAIN` the build is for this site alone, and leaves the `hosts` of the settings file out.
 - A list has commas or line breaks between its origins. Each is `https://` and a host, with a port where it needs one. `CONNECTS` takes `wss://` too.
@@ -78,6 +84,26 @@ The first part of each name is the `prefix` of the application. The ending means
 - A script of another host can do in the page whatever the application can. So the build names each host of `SCRIPTS` in a line.
 - An ending that the build does not know changes nothing, and is named in a line.
 - Give each application on a host a prefix of its own. They share one environment, and the build of one cannot see another.
+
+### The name and the logo of a site
+
+The build puts them in where the application has its own, in the page, in the pages of a status and in the manifest. So write the page as for one application, and nothing marks a place:
+
+```html
+<title>Shop</title>
+<link rel="icon" href="i/shop.svg">
+<link rel="stylesheet" href="mlt261-styles/mlt-style-baseline.css">
+<link rel="stylesheet" href="shop-lang-en.css">
+…
+<noscript><img src="i/shop.svg" alt="Shop"> Shop needs JavaScript.</noscript>
+```
+
+- **Name.** The `<title>` of the first page is the name of the application. Wherever that word stands in a text of a page, or in an `alt`, `title`, `content` or `aria-label`, the name of the site goes over it. A script does not change: one that shows the name reads it from the page.
+- **Logo.** The `.svg` that the first page names with `rel="icon"` is the logo of the application. The file of the site takes its place under the same address, so it stands also in the `<noscript>` and in the page of a status.
+- **Icons.** A `.png` whose name begins as that of the logo, such as `i/shop-192.png`, is one of its icons. The site has its own beside `MARK`, such as `own-192.png` beside `own.svg`. One that the site lacks is named in a line and left out, so no page shows the icon of another.
+- The path of `MARK` begins at the folder of the sources in `MDSC_SOURCE`, which the prepare stage sets. With none it begins at the folder of the settings file.
+- **Language and look.** The build changes the address of each `…-lang-<language>.css` and `mlt-style-<look>.css` of the page. It refuses one that is not there.
+- Of the `<meta>` tags, it fills `application-name`, `apple-mobile-web-app-title`, `description` and `theme-color` where the page has them.
 
 ## What it does
 

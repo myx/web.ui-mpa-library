@@ -18,11 +18,16 @@ SETTING_NAMES = {"name", "folder", "page", "worker", "libraries", "leaveOut", "s
 HOST_SETTING_NAMES = {"libraries", "service", "allow", "values"}
 ## what a site says in `<prefix>_<ending>`: the shape of a value, and that shape in words. PAGE is for the one who starts the build
 SITE_ORIGIN = r"https://[a-z0-9]([a-z0-9.-]*[a-z0-9])?(:[0-9]+)?"
+SITE_TEXT, SITE_COLOUR = r"""[^|&<>"'\\\x00-\x1f\x7f]{1,%d}""", ("#[0-9A-Fa-f]{6}", "# and six hex digits")
 SITE_SETTINGS = {
     "PAGE": (".*", ""),
     "DOMAIN": (r"[a-z0-9]([a-z0-9.-]*[a-z0-9])?", "a host name in small letters"),
     "LIBRARIES": (SITE_ORIGIN + r"/([A-Za-z0-9._~/-]*/)?", "an address that begins with https:// and ends with /"),
-    "SERVICE": (SITE_ORIGIN.replace("https", "(https|wss)", 1) + r"(/\S*)?", "an address that begins with https:// or wss://")
+    "SERVICE": (SITE_ORIGIN.replace("https", "(https|wss)", 1) + r"(/\S*)?", "an address that begins with https:// or wss://"),
+    **{endingName: (SITE_TEXT % mostLetters, "one line of at most %d letters with none of | & < > \" ' \\" % mostLetters) for endingName, mostLetters in (("NAME", 40), ("SHORT", 12), ("ABOUT", 200))},
+    "COLOUR": SITE_COLOUR, "BACKGROUND": SITE_COLOUR,
+    "LANGUAGE": ("[a-z]+", "a language in small letters"), "LOOK": ("[a-z0-9-]+", "a style in small letters"),
+    "MARK": (r".+\.svg", "the path of an .svg file")
 }
 ## the lists, with commas or line breaks between the origins, and the part of the policy that each one opens
 SITE_DIRECTIVES = {"FRAMES": "frame-src", "IMAGES": "img-src", "CONNECTS": "connect-src", "SCRIPTS": "script-src", "STYLES": "style-src"}
@@ -151,13 +156,55 @@ def file_of(ownerPath, fileAddress):
     stop_build("%s names %s, which is not there" % (ownerPath, fileAddress))
 
 
+## what the site has in place of a file of the application, by the name of that file
+siteFiles, dressedPages = {}, {}
+if siteTexts:
+    firstText = read_bytes(pagePath).decode()
+    titleMatch = re.search(r"<title>\s*([^<]*?)\s*</title>", firstText, re.I)
+    if "NAME" in siteTexts and not (titleMatch and titleMatch[1]):
+        stop_build("%s_NAME has no place: %s has no <title>, which holds the name of the application" % (sitePrefix, pagePath))
+    goneNames = set()
+    if "MARK" in siteTexts:
+        markMatch = re.search(r"""<link\b(?=[^>]*\srel=["']icon["'])[^>]*?\shref=["']([^"']+\.svg)["']""", firstText, re.I)
+        if not markMatch:
+            stop_build("%s_MARK has no place: %s names no .svg with <link rel=\"icon\">" % (sitePrefix, pagePath))
+        markStem = file_of(pagePath, markMatch[1])[1][:-4]
+        siteStem = os.path.join(os.environ.get("MDSC_SOURCE") or os.path.dirname(settingsPath), siteTexts["MARK"])[:-4]
+        if not os.path.isfile(siteStem + ".svg"):
+            stop_build("%s_MARK names %s.svg, which is not there" % (sitePrefix, siteStem))
+        for ownPath, ownName in list(ownPaths.items()):
+            if ownName == markStem + ".svg" or ownName.startswith(markStem + "-") and ownName.endswith(".png"):
+                sitePath = siteStem + ownName[len(markStem):]
+                if os.path.isfile(sitePath):
+                    siteFiles[ownName] = read_bytes(sitePath)
+                else:
+                    print("build-application.py: %s_MARK has no %s beside it, and that icon is left out" % (sitePrefix, os.path.basename(sitePath)), file=sys.stderr)
+                    goneNames.add(ownName)
+    for shownName in shownNames:
+        shownPath = os.path.join(appFolder, shownName)
+        shownText = read_bytes(shownPath).decode()
+        for endingName, addressShape in (("LOOK", r"""((?:href|src)=["'][^"']*\bmlt-style-)[a-z0-9-]+(\.css)"""), ("LANGUAGE", r"""((?:href|src)=["'][^"']*-lang-)[a-z]+(\.css)""")):
+            if endingName in siteTexts:
+                shownText, changeCount = re.subn(addressShape, lambda addressMatch: addressMatch[1] + siteTexts[endingName] + addressMatch[2], shownText)
+                wrongAddresses = [fileAddress for fileAddress in re.findall(r"""(?:href|src)=["']([^"']*-%s\.css)""" % siteTexts[endingName], shownText) if not os.path.isfile(os.path.join(os.path.dirname(shownPath), fileAddress))]
+                if wrongAddresses or not changeCount and endingName == "LOOK" and shownName == pageName:
+                    stop_build("%s_%s is %s, and %s" % (sitePrefix, endingName, siteTexts[endingName], "there is no %s" % wrongAddresses[0] if wrongAddresses else "%s names no mlt-style-….css" % shownPath))
+        if "LANGUAGE" in siteTexts:
+            shownText = re.sub(r"""(<html\b[^>]*?\slang=["'])[^"']*""", lambda langMatch: langMatch[1] + siteTexts["LANGUAGE"], shownText, count=1, flags=re.I)
+        ## the name stands in what is read, never in a name that the code knows
+        if "NAME" in siteTexts:
+            shownText = re.sub(r""">[^<]*|\s(?:alt|title|content|aria-label)=(?:"[^"]*"|'[^']*')""", lambda textMatch: re.sub(r"(?<!\w)%s(?!\w)" % re.escape(titleMatch[1]), siteTexts["NAME"], textMatch[0]), shownText)
+        dressedPages[shownName] = re.sub(r"""<link\b[^>]*?\shref=["']([^"']+)["'][^>]*>""", lambda linkMatch: "" if goneNames and (file_of(shownPath, linkMatch[1]) or (0, ""))[1] in goneNames else linkMatch[0], shownText, flags=re.I)
+    for goneName in goneNames:
+        del ownPaths[os.path.join(appFolder, goneName)]
+
 ## a name with no dot is a plain word too, so it is not looked for
 HOST_NAME = re.compile(r"(?<![\w.-])(?:%s)(?![\w-]|\.\w)" % "|".join([re.escape(hostName) for hostName in buildSettings["hosts"] if "." in hostName] or ["(?!)"]), re.I)
 ownTexts, usedFolders = {}, set()
 for ownPath, ownName in ownPaths.items():
     addressShape = ADDRESS_SHAPES.get(os.path.splitext(ownPath)[1])
     if addressShape:
-        ownTexts[ownName] = ownText = read_bytes(ownPath).decode()
+        ownTexts[ownName] = ownText = dressedPages.get(ownName) or read_bytes(ownPath).decode()
         hostMatch = not ownPath.endswith(".html") and HOST_NAME.search(ownText)
         if hostMatch:
             stop_build("%s names the host %s, and the file is the same for every host. Put the name into the `values` of the host" % (ownPath, hostMatch[0]))
@@ -192,7 +239,17 @@ stableNames = {pageName, workerName}
 for ownPath, ownName in ownPaths.items():
     if ownName.endswith((".webmanifest", "/manifest.json")) or ownName == "manifest.json":
         stableNames.add(ownName)
-        namedPictures = re.findall(r'"src"\s*:\s*"([^"]+)"', read_bytes(ownPath).decode())
+        if siteTexts:
+            try:
+                manifestData = json.loads(read_bytes(ownPath))
+            except ValueError as readError:
+                stop_build("%s: %s" % (ownPath, readError))
+            if "icons" in manifestData:
+                manifestData["icons"] = [iconData for iconData in manifestData["icons"] if os.path.relpath(os.path.normpath(os.path.join(os.path.dirname(ownPath), iconData["src"])), appFolder) not in goneNames]
+            shownParts = {"name": "NAME", "short_name": "SHORT" if "SHORT" in siteTexts else "NAME", "description": "ABOUT", "theme_color": "COLOUR", "background_color": "BACKGROUND", "lang": "LANGUAGE"}
+            manifestData.update({partName: siteTexts[endingName] for partName, endingName in shownParts.items() if endingName in siteTexts})
+            siteFiles[ownName] = (json.dumps(manifestData, indent="\t", ensure_ascii=False) + "\n").encode()
+        namedPictures = re.findall(r'"src"\s*:\s*"([^"]+)"', (siteFiles.get(ownName) or read_bytes(ownPath)).decode())
         stableNames.update(namedFile[1] for namedFile in (file_of(ownPath, pictureAddress) for pictureAddress in namedPictures) if namedFile)
 manifestNames = [stableName for stableName in sorted(stableNames) if stableName.endswith((".webmanifest", "manifest.json"))]
 fixedNames = {*shownNames, workerName, *manifestNames}
@@ -215,6 +272,7 @@ for hostName, hostSettings in buildSettings["hosts"].items():
     if cdnAddress and not re.match(r"(https://|http://(127\.0\.0\.1|localhost)[:/]).*/$", cdnAddress):
         stop_build("%s: the address of the libraries begins with https:// and ends with /, not %s" % (hostName, cdnAddress))
     hostValues, filledNames = hostSettings.get("values", {}), set()
+    siteMetas = {metaName: siteTexts[endingName] for metaName, endingName in (("application-name", "NAME"), ("apple-mobile-web-app-title", "SHORT" if "SHORT" in siteTexts else "NAME"), ("description", "ABOUT"), ("theme-color", "COLOUR")) if endingName in siteTexts}
     wrongNames = [valueName for valueName, valueText in hostValues.items() if not isinstance(valueText, str)]
     if wrongNames:
         stop_build("%s: the value '%s' is no text" % (hostName, wrongNames[0]))
@@ -244,7 +302,7 @@ for hostName, hostSettings in buildSettings["hosts"].items():
 
         return ADDRESS_SHAPES[os.path.splitext(ownName)[1]].sub(move_address, ownTexts[ownName])
 
-    movedFiles = {ownName: move_addresses(ownName).encode() if ownName in ownTexts else read_bytes(ownPath) for ownPath, ownName in ownPaths.items() if ownName not in fixedNames}
+    movedFiles = {ownName: move_addresses(ownName).encode() if ownName in ownTexts else siteFiles.get(ownName) or read_bytes(ownPath) for ownPath, ownName in ownPaths.items() if ownName not in fixedNames}
     if not cdnAddress:
         movedFiles.update({libraryName: read_bytes(libraryPath) for libraryName, libraryPath in usedLibraryPaths.items()})
 
@@ -255,10 +313,10 @@ for hostName, hostSettings in buildSettings["hosts"].items():
 
     def fill_value(tagMatch):
         nameMatch = re.match(r"""<meta\b.*?\sname=(["'])(.*?)\1""", tagMatch[0], re.I | re.S)
-        if not nameMatch or nameMatch[2] not in hostValues:
+        if not nameMatch or nameMatch[2] not in {**siteMetas, **hostValues}:
             return tagMatch[0]
         filledNames.add(nameMatch[2])
-        return '<meta content="%s"%s' % (html.escape(hostValues[nameMatch[2]]), re.sub(r"""\scontent=(?:"[^"]*"|'[^']*'|[^\s>]+)""", "", tagMatch[0][5:], flags=re.I))
+        return '<meta content="%s"%s' % (html.escape({**siteMetas, **hostValues}[nameMatch[2]]), re.sub(r"""\scontent=(?:"[^"]*"|'[^']*'|[^\s>]+)""", "", tagMatch[0][5:], flags=re.I))
 
     pageTexts = {}
     for shownName in shownNames:
@@ -272,7 +330,7 @@ for hostName, hostSettings in buildSettings["hosts"].items():
     unfilledNames = [valueName for valueName in hostValues if valueName not in filledNames]
     if unfilledNames:
         stop_build("%s: no page has a <meta name=\"%s\"> for that value" % (hostName, unfilledNames[0]))
-    stableFiles = {stableName: read_bytes(os.path.join(appFolder, stableName)) for stableName in sorted(stableNames - {pageName, workerName})}
+    stableFiles = {stableName: siteFiles.get(stableName) or read_bytes(os.path.join(appFolder, stableName)) for stableName in sorted(stableNames - {pageName, workerName})}
     fileHashes = {"./\0/" + fileName: hash_of(fileBytes) for fileName, fileBytes in movedFiles.items()}
     fileHashes.update({"./" + manifestName: hash_of(stableFiles[manifestName]) for manifestName in manifestNames})
     if cdnAddress:

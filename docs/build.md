@@ -53,6 +53,7 @@ It compiles nothing and needs nothing but Python 3, and `awk` for `SATURATION`. 
 | `service` | The other hosts that the application talks to. Its own host is allowed always |
 | `allow` | More sources by the name of a directive of the policy |
 | `values` | What differs from host to host, such as `{ "service": "wss://api.example" }`, see [below](#values-of-a-host) |
+| `versions` | A folder with the versions before, see [below](#the-versions-before) |
 
 ## A site from its variables
 
@@ -83,6 +84,8 @@ The first part of each name is the `prefix` of the application. The ending means
 | `LOOK` | The style before a person or a setup chooses one, such as `soft` | The one that the page names |
 | `FONT` | A font file, alone in a folder with its licence, see [below](#the-font-and-the-colours-of-a-site) | The font of the style |
 | `SATURATION` | How many per cent of its colour that style keeps, from `0` to `100` | `100` |
+| `VALUE_<NAME>` | A text of the application's own, up to 200 letters, for the `<meta>` of that name, see [below](#values-of-a-host) | What the page says |
+| `VERSIONS` | A folder with the versions before, see [below](#the-versions-before). Its path begins where that of `MARK` does | None |
 
 - With `DOMAIN` the build is for this site alone, and leaves the `hosts` of the settings file out.
 - A list has commas or line breaks between its origins. Each is `https://` and a host, with a port where it needs one. `CONNECTS` takes `wss://` too.
@@ -162,6 +165,21 @@ With `cdn`:
 
 A page of a status is a file of the application, such as `not-found.html`. One page may serve several statuses, from 400 to 599.
 
+**A page that says its status is written once, for one of them.** Mark that number with `data-status` on any element:
+
+```html
+<html data-status="404">
+<title>404 - Shop</title>
+…
+<h1>Error 404</h1>
+```
+
+- With `{ "403": "fault.html", "404": "fault.html" }` the build makes `fault-403.html` and `fault-404.html` of it, and `fault.html` itself is not served.
+- In each, its own status goes over the number in `data-status`, and wherever that number stands as a word in a text, or in an `alt`, `title`, `content` or `aria-label`.
+- A stylesheet can give each status its words, as `[data-status="403"] h2::after { content: "Not for you"; }`.
+
+For every page of a status:
+
 - It keeps its address, as the first page does, and has the same headers.
 - The server shows it at the address that was asked for, whatever that is. So its files are named from the root of the host, such as `/v3f09…/shop.css`. The application has to stand at the root of its host for this.
 - Begin a link in it with `/`, such as `<a href="/">`. The build refuses one that depends on the asked address.
@@ -170,7 +188,7 @@ A page of a status is a file of the application, such as `not-found.html`. One p
 `status-pages.json` is for the one who sets up the server:
 
 ```json
-{ "404": "/not-found.html" }
+{ "404": "/not-found.html", "502": "/fault-502.html" }
 ```
 
 The server sends that page with the status itself, and with the headers that `headers.json` has for the page. The build sets up no server.
@@ -189,9 +207,28 @@ The build fills it with the value of the host, in the first page and in each pag
 const serviceUrl = document.querySelector('meta[name="service"]').content;
 ```
 
+- A site says it in a variable, with the name of the `<meta>` in capitals and `_` for each `-`: `SHOP_VALUE_SIGN_IN_ADDRESS` fills `<meta name="sign-in-address">`. What an ending of its own says, such as `SERVICE` or `COLOUR`, is refused there.
 - A value is a text, and everybody who opens the page can read it. Put no secret there.
 - The value `service` opens nothing in the policy. Name the host of the service under the setting `service` too.
 - Other values give another version, so two hosts with different values have two versions.
+
+## The versions before
+
+A browser with an open page still asks for the files of the version that it began with. Where the copy to the host deletes what is not in `www/`, those files have to be in it. Keep the older folders in one folder, and name it with `versions` or `VERSIONS`:
+
+```
+versions/v3f09…/shop.js
+versions/v81aa…/shop.js
+```
+
+- Each folder is served beside the new one, as it is and under its own name, and `headers.json` keeps it as long. A folder of another build may stand there too.
+- They are no part of the new version, so its name stays the same with them or without.
+- Copy the folder of a version there from `www/` when you publish it, and take out those that are some days old. The build does neither.
+- A name that begins with a dot, and `*.md`, may stand beside them and stay out.
+
+## One site on several hosts
+
+The files of one site may go to hosts of two kinds, such as all of them to a static host, and the page, the worker and the manifest to another one. Each may run the build by itself: **the same sources with the same variables give the same files, byte for byte**, so both have one version. The time, the machine and the output folder are no part of it. Copy to the static host first.
 
 ## The policy
 
@@ -216,12 +253,13 @@ It ends with one line and writes nothing where:
 - the output folder stands inside the folder of the application, or that of a host was made by no build.
 - a setting has a name that is not in the tables above.
 - a variable of a site is not what its table says, or `DOMAIN` is missing where another one is set. The line names the variable.
-- a page of a status is not there, is the first page, or has a link that depends on the asked address.
+- a page of a status is not there, is the first page, or has a link that depends on the asked address. Also where the page made for a status would go over a file of the application.
+- the folder of the versions before is not there, or holds something else than folders, or one with a name that the application has.
 - a value is no text, or no page has a `<meta>` of its name.
 - a script or a stylesheet of the application has the name of one of the `hosts` in it, in a comment too. These files are the same for every host, so the name goes into the `values`. A name with no dot, such as `localhost`, is not looked for.
 
 ## To the host
 
-- Copy `www/` over what is there, and leave the older folders of versions for some days. A browser with an open page still asks for them.
+- Copy `www/` over what is there, and leave the older folders of versions for some days. Where the copy deletes them, [name them to the build](#the-versions-before).
 - Copy the folder of the version first, and the page and the worker last.
 - Publish what comes from a CDN before a page that names it. The list says which files the page needs.

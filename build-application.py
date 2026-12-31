@@ -16,7 +16,7 @@ import sys
 import urllib.parse
 
 SETTING_NAMES = {"name", "folder", "page", "worker", "libraries", "leaveOut", "statusPages", "prefix", "hosts"}
-HOST_SETTING_NAMES = {"cdn", "libraries", "service", "allow", "values"}
+HOST_SETTING_NAMES = {"cdn", "libraries", "service", "allow", "values", "versions"}
 ## what a site says in `<prefix>_<ending>`: the shape of a value, and that shape in words. PAGE is for the one who starts the build
 SITE_ORIGIN = r"https://[a-z0-9]([a-z0-9.-]*[a-z0-9])?(:[0-9]+)?"
 SITE_FOLDER = (SITE_ORIGIN + r"/([A-Za-z0-9._~/-]*/)?", "an address that begins with https:// and ends with /")
@@ -31,8 +31,12 @@ SITE_SETTINGS = {
     "LANGUAGE": ("[a-z]+", "a language in small letters"), "LOOK": ("[a-z0-9-]+", "a style in small letters"),
     "MARK": (r".+\.svg", "the path of an .svg file"),
     "FONT": (r".+/[A-Za-z0-9._-]+\.(woff2?|ttf|otf)", "the path of a .woff2, .woff, .ttf or .otf file in a folder of its own, its name of letters, digits, dots and dashes"),
-    "SATURATION": ("100|[1-9]?[0-9]", "a whole number from 0 to 100")
+    "SATURATION": ("100|[1-9]?[0-9]", "a whole number from 0 to 100"),
+    "VERSIONS": (r"[^\s\\]+", "the path of one folder")
 }
+## the `<meta>` tags that an ending fills, so no value of a site does
+META_ENDINGS = {"service": "SERVICE", "application-name": "NAME", "apple-mobile-web-app-title": "SHORT", "description": "ABOUT", "theme-color": "COLOUR"}
+VALUE_SHAPE = SITE_SETTINGS["ABOUT"]
 ## the lists, with commas or line breaks between the origins, and the part of the policy that each one opens
 SITE_DIRECTIVES = {"FRAMES": "frame-src", "IMAGES": "img-src", "CONNECTS": "connect-src", "SCRIPTS": "script-src", "STYLES": "style-src"}
 ## where a file names another one: the text before the address, and the address
@@ -48,6 +52,8 @@ PAGE_ADDRESS = re.compile(r"""["'`](\.{1,2}/[^"'`\n]+)["'`](?!\s*,\s*import\.met
 INLINE_CODE = re.compile(r"""<script\b(?![^>]*\s(?:src=|type=["']application/(?:ld\+)?json))[^>]*>|<style\b[^>]*>|<[a-z][^<>]*?\s((?:on[a-z]+|style)=)""", re.I)
 ## a comment is matched first, so a tag inside one is no place for a value
 META_TAG = re.compile(r"""<!--.*?-->|<meta\b(?:[^>"']|"[^"]*"|'[^']*')*>""", re.I | re.S)
+## what is read in a page, and may hold a name or a status
+READ_TEXT = re.compile(r""">[^<]*|\s(?:alt|title|content|aria-label)=(?:"[^"]*"|'[^']*')""")
 ## what a browser reads against the address that was asked for
 ASKED_ADDRESS = re.compile(r"""\s(?:href|src|action|poster)=["'](?![a-z][a-z0-9+.-]*:|[/#"'])([^"']+)""", re.I)
 
@@ -80,7 +86,7 @@ if sitePrefix and not re.fullmatch("[A-Z][A-Z0-9_]*[A-Z0-9]", sitePrefix):
     stop_build("%s: the prefix is of capitals, digits and _, not %s" % (settingsPath, sitePrefix))
 siteTexts = {variableName[len(sitePrefix) + 1:]: variableText for variableName, variableText in sorted(os.environ.items()) if sitePrefix and variableText and variableName.startswith(sitePrefix + "_")}
 if "DOMAIN" in siteTexts:
-    siteSources = {}
+    siteSources, siteValues = {}, {}
     for endingName, siteText in siteTexts.items():
         if endingName in SITE_DIRECTIVES:
             originShape = SITE_ORIGIN.replace("https", "(https|wss)", 1) if endingName == "CONNECTS" else SITE_ORIGIN
@@ -90,6 +96,11 @@ if "DOMAIN" in siteTexts:
                 stop_build("%s_%s takes %shttps:// and a host in small letters, with no path, not %s" % (sitePrefix, endingName, "wss:// or " if endingName == "CONNECTS" else "", wrongOrigins[0]))
             if endingName == "SCRIPTS":
                 print("build-application.py: %s_SCRIPTS lets the page run scripts of %s" % (sitePrefix, " ".join(siteSources["script-src"])), file=sys.stderr)
+        elif endingName.startswith("VALUE_"):
+            valueName = endingName[6:].lower().replace("_", "-")
+            if valueName in META_ENDINGS or not re.fullmatch(VALUE_SHAPE[0], siteText):
+                stop_build("%s_%s is %s" % (sitePrefix, endingName, "said with %s_%s" % (sitePrefix, META_ENDINGS[valueName]) if valueName in META_ENDINGS else "%s, not %s" % (VALUE_SHAPE[1], siteText)))
+            siteValues[valueName] = siteText
         elif endingName not in SITE_SETTINGS:
             print("build-application.py: %s_%s is no setting of a site, and changes nothing" % (sitePrefix, endingName), file=sys.stderr)
         elif not re.fullmatch(SITE_SETTINGS[endingName][0], siteText):
@@ -97,7 +108,9 @@ if "DOMAIN" in siteTexts:
     serviceAddress = siteTexts.get("SERVICE")
     buildSettings["hosts"] = {siteTexts["DOMAIN"]: {
         "cdn": siteTexts.get("CDN", ""), "libraries": siteTexts.get("LIBRARIES", ""), "allow": siteSources,
-        **({"service": ["/".join(serviceAddress.split("/")[:3])], "values": {"service": serviceAddress}} if serviceAddress else {})
+        "values": {**siteValues, **({"service": serviceAddress} if serviceAddress else {})},
+        **({"service": ["/".join(serviceAddress.split("/")[:3])]} if serviceAddress else {}),
+        **({"versions": os.path.join(os.environ.get("MDSC_SOURCE", ""), siteTexts["VERSIONS"])} if "VERSIONS" in siteTexts else {})
     }}
 elif siteTexts or not buildSettings.get("hosts"):
     stop_build("%s_DOMAIN, the host name of the site, is not set" % sitePrefix if sitePrefix else "%s: `hosts` names no host" % settingsPath)
@@ -121,9 +134,11 @@ for libraryRoot in (os.path.normpath(os.path.join(os.path.dirname(settingsPath),
 
 leftOutShapes = [".*", "*.md", *buildSettings.get("leaveOut", [])]
 is_left_out = lambda fileName: any(fnmatch.fnmatch(os.path.basename(fileName), leftOutShape) for leftOutShape in leftOutShapes)
+## the versions before are served as they are, also where they stand inside the application
+otherFolders = libraryFolders | {os.path.normpath(os.path.join(os.path.dirname(settingsPath), hostSettings["versions"])) for hostSettings in buildSettings["hosts"].values() if "versions" in hostSettings}
 ownPaths = {}
 for folderPath, innerFolders, fileNames in os.walk(appFolder):
-    innerFolders[:] = sorted(innerFolder for innerFolder in innerFolders if not innerFolder.startswith(".") and os.path.join(folderPath, innerFolder) not in libraryFolders)
+    innerFolders[:] = sorted(innerFolder for innerFolder in innerFolders if not innerFolder.startswith(".") and os.path.join(folderPath, innerFolder) not in otherFolders)
     for fileName in sorted(fileNames):
         filePath = os.path.join(folderPath, fileName)
         if filePath != settingsPath and not is_left_out(fileName):
@@ -137,9 +152,22 @@ for statusCode, statusName in statusPages.items():
         stop_build("statusPages: '%s' is no status of a fault, such as 404" % statusCode)
     if statusName == pageName or not statusName.endswith(".html") or os.path.join(appFolder, statusName) not in ownPaths:
         stop_build("statusPages: %s needs an .html file of its own, and %s is none" % (statusCode, statusName))
-shownNames = [pageName, *dict.fromkeys(statusPages.values())]
-for shownName in shownNames:
-    inlineMatch = INLINE_CODE.search(re.sub(r"<!--.*?-->", "", read_bytes(os.path.join(appFolder, shownName)).decode(), flags=re.S))
+shownTexts = {shownName: read_bytes(os.path.join(appFolder, shownName)).decode() for shownName in [pageName, *statusPages.values()]}
+## a page that says its status is one page for each of its statuses
+for manyName in list(shownTexts)[1:]:
+    codeMatch = re.search(r"""<[^!<>][^<>]*\sdata-status=["']([0-9]+)["']""", shownTexts[manyName])
+    if codeMatch:
+        manyText = shownTexts.pop(manyName)
+        del ownPaths[os.path.join(appFolder, manyName)]
+        for statusCode in [statusCode for statusCode, statusName in statusPages.items() if statusName == manyName]:
+            codeName = "%s-%s.html" % (manyName[:-5], statusCode)
+            if os.path.join(appFolder, codeName) in ownPaths:
+                stop_build("statusPages: %s gives %s for %s, and the application has a file of that name" % (manyName, codeName, statusCode))
+            ownPaths[os.path.join(appFolder, codeName)] = statusPages[statusCode] = codeName
+            shownTexts[codeName] = re.sub(r"""(\sdata-status=["'])%s(?=["'])""" % codeMatch[1], lambda placeMatch: placeMatch[1] + statusCode, READ_TEXT.sub(lambda textMatch: re.sub(r"(?<!\w)%s(?!\w)" % codeMatch[1], statusCode, textMatch[0]), manyText))
+shownNames = list(shownTexts)
+for shownName, shownText in shownTexts.items():
+    inlineMatch = INLINE_CODE.search(re.sub(r"<!--.*?-->", "", shownText, flags=re.S))
     if inlineMatch:
         stop_build("%s holds %s. Put it into a file of its own: the policy allows no code and no style in the page" % (os.path.join(appFolder, shownName), inlineMatch[1] or inlineMatch[0]))
 
@@ -161,10 +189,10 @@ def file_of(ownerPath, fileAddress):
 
 
 ## what the site has in place of a file of the application, or beside them, by the name of that file
-siteFiles, dressedPages = {}, {}
+siteFiles = {}
 if siteTexts:
     sourceFolder = os.environ.get("MDSC_SOURCE") or os.path.dirname(settingsPath)
-    firstText = read_bytes(pagePath).decode()
+    firstText = shownTexts[pageName]
     titleMatch = re.search(r"<title>\s*([^<]*?)\s*</title>", firstText, re.I)
     if "NAME" in siteTexts and not (titleMatch and titleMatch[1]):
         stop_build("%s_NAME has no place: %s has no <title>, which holds the name of the application" % (sitePrefix, pagePath))
@@ -194,7 +222,7 @@ if siteTexts:
         ownPaths.update({os.path.join(appFolder, fileName): fileName for fileName in siteFiles if fileName.startswith("site-font/")})
     for shownName in shownNames:
         shownPath = os.path.join(appFolder, shownName)
-        shownText = read_bytes(shownPath).decode()
+        shownText = shownTexts[shownName]
         for endingName, addressShape in (("LOOK", r"""((?:href|src)=["'][^"']*\bmlt-style-)[a-z0-9-]+(\.css)"""), ("LANGUAGE", r"""((?:href|src)=["'][^"']*-lang-)[a-z]+(\.css)""")):
             if endingName in siteTexts:
                 shownText, changeCount = re.subn(addressShape, lambda addressMatch: addressMatch[1] + siteTexts[endingName] + addressMatch[2], shownText)
@@ -205,14 +233,14 @@ if siteTexts:
             shownText = re.sub(r"""(<html\b[^>]*?\slang=["'])[^"']*""", lambda langMatch: langMatch[1] + siteTexts["LANGUAGE"], shownText, count=1, flags=re.I)
         ## the name stands in what is read, never in a name that the code knows
         if "NAME" in siteTexts:
-            shownText = re.sub(r""">[^<]*|\s(?:alt|title|content|aria-label)=(?:"[^"]*"|'[^']*')""", lambda textMatch: re.sub(r"(?<!\w)%s(?!\w)" % re.escape(titleMatch[1]), siteTexts["NAME"], textMatch[0]), shownText)
+            shownText = READ_TEXT.sub(lambda textMatch: re.sub(r"(?<!\w)%s(?!\w)" % re.escape(titleMatch[1]), siteTexts["NAME"], textMatch[0]), shownText)
         if "FONT" in siteTexts:
             sheetEnds = [linkMatch.end() for linkMatch in re.finditer(r"""<link\b(?=[^>]*\srel=["']stylesheet["'])[^>]*>""", shownText, re.I)]
             if not sheetEnds and shownName == pageName:
                 stop_build("%s_FONT has no place: %s names no stylesheet" % (sitePrefix, shownPath))
             if sheetEnds:
                 shownText = '%s<link rel="stylesheet" href="%s">%s' % (shownText[:sheetEnds[-1]], posixpath.relpath("site-font/site-font.css", posixpath.dirname(shownName) or "."), shownText[sheetEnds[-1]:])
-        dressedPages[shownName] = re.sub(r"""<link\b[^>]*?\shref=["']([^"']+)["'][^>]*>""", lambda linkMatch: "" if goneNames and (file_of(shownPath, linkMatch[1]) or (0, ""))[1] in goneNames else linkMatch[0], shownText, flags=re.I)
+        shownTexts[shownName] = re.sub(r"""<link\b[^>]*?\shref=["']([^"']+)["'][^>]*>""", lambda linkMatch: "" if goneNames and (file_of(shownPath, linkMatch[1]) or (0, ""))[1] in goneNames else linkMatch[0], shownText, flags=re.I)
     for goneName in goneNames:
         del ownPaths[os.path.join(appFolder, goneName)]
 
@@ -222,7 +250,7 @@ ownTexts, usedFolders = {}, set()
 for ownPath, ownName in ownPaths.items():
     addressShape = ADDRESS_SHAPES.get(os.path.splitext(ownPath)[1])
     if addressShape:
-        ownTexts[ownName] = ownText = dressedPages.get(ownName) or (siteFiles[ownName] if ownName in siteFiles else read_bytes(ownPath)).decode()
+        ownTexts[ownName] = ownText = shownTexts.get(ownName) or (siteFiles[ownName] if ownName in siteFiles else read_bytes(ownPath)).decode()
         hostMatch = not ownPath.endswith(".html") and HOST_NAME.search(ownText)
         if hostMatch:
             stop_build("%s names the host %s, and the file is the same for every host. Put the name into the `values` of the host" % (ownPath, hostMatch[0]))
@@ -280,7 +308,7 @@ if len(re.findall(r"^const APP_FILES = .*;$", workerText, re.M)) != 1:
 
 ## every host is made whole before the first file is written
 builtHosts = {}
-siteMetas = {metaName: siteTexts[endingName] for metaName, endingName in (("application-name", "NAME"), ("apple-mobile-web-app-title", "SHORT" if "SHORT" in siteTexts else "NAME"), ("description", "ABOUT"), ("theme-color", "COLOUR")) if endingName in siteTexts}
+siteMetas = {metaName: siteTexts[endingName] for metaName, endingName in {**META_ENDINGS, **({} if "SHORT" in siteTexts else {"apple-mobile-web-app-title": "NAME"})}.items() if endingName in siteTexts}
 for hostName, hostSettings in buildSettings["hosts"].items():
     if not re.fullmatch(r"[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?", hostName) or ".." in hostName:
         stop_build("'%s' is no name of a host" % hostName)
@@ -330,7 +358,7 @@ for hostName, hostSettings in buildSettings["hosts"].items():
         movedFiles.update({libraryName: read_bytes(libraryPath) for libraryName, libraryPath in usedLibraryPaths.items()})
     ## the look of the page is paler under its own name, so whatever chooses a look finds it
     if siteTexts.get("SATURATION", "100") != "100":
-        lookMatch = re.search(r"""\shref=["']([^"']*\bmlt-style-[a-z0-9-]+\.css)["']""", dressedPages[pageName], re.I)
+        lookMatch = re.search(r"""\shref=["']([^"']*\bmlt-style-[a-z0-9-]+\.css)["']""", shownTexts[pageName], re.I)
         lookName = lookMatch and file_of(pagePath, lookMatch[1])[1]
         awkPath = next((awkPath for awkPath in (os.path.normpath(os.path.join(os.path.dirname(settingsPath), rootText, "../styles/saturate-style.awk")) for rootText in buildSettings.get("libraries", ["."])) if os.path.isfile(awkPath)), None)
         if lookName not in movedFiles or not awkPath:
@@ -365,7 +393,7 @@ for hostName, hostSettings in buildSettings["hosts"].items():
         pageTexts[shownName] = META_TAG.sub(fill_value, shownText)
     unfilledNames = [valueName for valueName in hostSettings.get("values", {}) if valueName not in filledNames]
     if unfilledNames:
-        stop_build("%s: no page has a <meta name=\"%s\"> for that value" % (hostName, unfilledNames[0]))
+        stop_build("%s: no page has a <meta name=\"%s\"> for that value" % (hostName if not siteTexts else "%s_%s has no place" % (sitePrefix, "SERVICE" if unfilledNames[0] == "service" else "VALUE_" + unfilledNames[0].upper().replace("-", "_")), unfilledNames[0]))
     versionName = "v" + hashlib.sha256("\n".join([*pageTexts.values(), workerText, *("%s %s" % hashRow for hashRow in sorted(fileHashes.items()))]).encode()).hexdigest()[:12]
     pageFiles = {shownName: shownText.replace("\0", versionName).encode() for shownName, shownText in pageTexts.items()}
     pageAddress = "./" if pageName == "index.html" else "./" + pageName
@@ -387,10 +415,22 @@ for hostName, hostSettings in buildSettings["hosts"].items():
         **{manifestName: headers_with("no-cache") for manifestName in manifestNames},
         versionName + "/": headers_with("public, max-age=31536000, immutable")
     }
-    builtHosts[hostName] = hostHeaders, {
+    hostFiles = {
         **pageFiles, workerName: re.sub(r"^const APP_FILES = .*;$", lambda lineMatch: "const APP_FILES = %s;" % json.dumps(appFiles), workerText, flags=re.M).encode(),
         **stableFiles, **{versionName + "/" + fileName: fileBytes for fileName, fileBytes in movedFiles.items()}
     }
+    ## a browser with an open page still asks for the files of the versions before
+    if "versions" in hostSettings:
+        versionsFolder, takenNames = os.path.normpath(os.path.join(os.path.dirname(settingsPath), hostSettings["versions"])), {servedName.split("/")[0] for servedName in hostFiles} - {versionName}
+        if not os.path.isdir(versionsFolder):
+            stop_build("%s: no folder %s with the versions before" % (hostName, versionsFolder))
+        for olderName in sorted(olderName for olderName in os.listdir(versionsFolder) if olderName != versionName and not is_left_out(olderName)):
+            olderFolder = os.path.join(versionsFolder, olderName)
+            if olderName in takenNames or not os.path.isdir(olderFolder) or not re.fullmatch("[A-Za-z0-9._-]+", olderName):
+                stop_build("%s is no folder of a version%s" % (olderFolder, ", and the application has that name" if olderName in takenNames else ""))
+            hostHeaders[olderName + "/"] = hostHeaders[versionName + "/"]
+            hostFiles.update({os.path.relpath(os.path.join(folderPath, fileName), versionsFolder).replace(os.sep, "/"): read_bytes(os.path.join(folderPath, fileName)) for folderPath, _, fileNames in os.walk(olderFolder) for fileName in fileNames})
+    builtHosts[hostName] = hostHeaders, hostFiles
 
 for hostName, (hostHeaders, servedFiles) in builtHosts.items():
     hostFolder = os.path.join(outputFolder, hostName)

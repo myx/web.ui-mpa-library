@@ -286,6 +286,59 @@ def a_page_for_a_status():
     check_equal(os.path.exists(os.path.join(hostFolder, "status-pages.json")), False, "nothing is told where no page is named")
 
 
+CODE_PAGE = '<!doctype html><html data-status="404"><title>404 - Shop</title><meta name="service" content="/api"><link rel="stylesheet" href="shop.css"><h1 id="404">Error 404</h1><img src="i/shop.svg" alt="404"><p>Call 14041 or 404-1</p><a href="/">Shop</a>'
+
+
+def one_page_for_many_statuses():
+    codeFiles, codeSettings = {"index.html": SERVICE_PAGE, "fault.html": CODE_PAGE, "gone.html": GONE_PAGE}, {"prefix": "SHOP", "statusPages": {"403": "fault.html", "404": "fault.html", "410": "gone.html", "502": "fault.html"}}
+    buildRun, otherFolder = build_small("codes", codeFiles, codeSettings, {}, {"SHOP_DOMAIN": "site.example", "SHOP_NAME": "Lamps 404", "SHOP_SERVICE": "https://api.example/404"})
+    check_equal((buildRun.returncode, buildRun.stderr), (0, ""), "the build")
+    hostFolder = os.path.join(os.path.dirname(otherFolder), "site.example")
+    check_equal(json.loads(read_text(os.path.join(hostFolder, "status-pages.json"))), {"403": "/fault-403.html", "404": "/fault-404.html", "410": "/gone.html", "502": "/fault-502.html"}, "what the server is told")
+    check_equal([fileName for fileName in names_under(os.path.join(hostFolder, "www")) if fileName.endswith(".html")], ["fault-403.html", "fault-404.html", "fault-502.html", "gone.html", "index.html"], "a page for each status")
+    versionName, pageText = read_files(hostFolder, "shop-worker.js")["version"], read_text(os.path.join(hostFolder, "www/fault-502.html"))
+    check_equal(pageText, '<!doctype html><html data-status="502"><title>502 - Lamps 404</title><meta content="https://api.example/404" name="service"><link rel="stylesheet" href="/%s/shop.css"><h1 id="404">Error 502</h1><img src="/%s/i/shop.svg" alt="502"><p>Call 14041 or 502-1</p><a href="/">Lamps 404</a>' % (versionName, versionName), "it says its own status, and nothing else changes")
+    hostHeaders = json.loads(read_text(os.path.join(hostFolder, "headers.json")))
+    check_equal([hostHeaders.get(fileName) == hostHeaders["index.html"] for fileName in ("fault-403.html", "fault-404.html", "fault-502.html", "fault.html")], [True, True, True, False], "each has the headers of the page")
+
+
+def the_versions_before():
+    beforeFolder = os.path.join(workFolder, "sources/site/before")
+    write_text(os.path.join(beforeFolder, "v0123456789ab/shop.js"), "old")
+    write_text(os.path.join(beforeFolder, "2025-1/i/shop.svg"), "older")
+    write_text(os.path.join(beforeFolder, "README.md"), "words")
+    write_text(os.path.join(beforeFolder, ".gitignore"), "")
+    siteVariables = {"SHOP_DOMAIN": "site.example", "MDSC_SOURCE": os.path.join(workFolder, "sources")}
+    build_small("before", {}, {"prefix": "SHOP"}, {}, siteVariables)
+    hostFolder = os.path.join(workFolder, "before/out/site.example")
+    versionName = read_files(hostFolder, "shop-worker.js")["version"]
+    write_text(os.path.join(beforeFolder, versionName, "shop.js"), "another")
+    buildRun, _ = build_small("before", {}, {"prefix": "SHOP"}, {}, {**siteVariables, "SHOP_VERSIONS": "site/before"})
+    check_equal((buildRun.returncode, buildRun.stderr), (0, ""), "the build")
+    check_equal([read_text(os.path.join(hostFolder, "www", fileName)) for fileName in ("v0123456789ab/shop.js", "2025-1/i/shop.svg")], ["old", "older"], "they are served beside the new one")
+    check_equal([fileName for fileName in names_under(os.path.join(hostFolder, "www")) if "README" in fileName or "gitignore" in fileName], [], "and nothing else of that folder")
+    check_equal((read_files(hostFolder, "shop-worker.js")["version"], read_text(os.path.join(hostFolder, "www", versionName, "shop.js")) == "another"), (versionName, False), "the version is not made of them, and is itself never taken from there")
+    hostHeaders = json.loads(read_text(os.path.join(hostFolder, "headers.json")))
+    check_equal([hostHeaders.get(folderName) == hostHeaders[versionName + "/"] for folderName in ("v0123456789ab/", "2025-1/")], [True, True], "they are kept as long")
+    buildRun, hostFolder = build_small("before-inside", {"old/v1/shop.js": "old"}, {}, {"versions": "old"})
+    check_equal((buildRun.returncode, [fileName for fileName in names_under(os.path.join(hostFolder, "www")) if "v1" in fileName]), (0, ["v1/shop.js"]), "a folder inside the application is no part of it")
+    buildRun, _ = build_small("before-host", {}, {}, {"versions": "../before-of-host"})
+    check_equal((buildRun.returncode, "before-of-host" in buildRun.stderr), (1, True), "a folder that is not there")
+    for folderName, fileName in (("i", "shop.svg"), ("", "shop.js"), ("v 1", "shop.js")):
+        shutil.rmtree(beforeFolder)
+        write_text(os.path.join(beforeFolder, folderName, fileName), "old")
+        buildRun, _ = build_small("before-refused", {}, {"prefix": "SHOP"}, {}, {**siteVariables, "SHOP_VERSIONS": "site/before"})
+        check_equal((buildRun.returncode, (folderName or fileName) in buildRun.stderr, "Traceback" in buildRun.stderr, os.path.exists(os.path.join(workFolder, "before-refused/out"))), (1, True, False, False), "%r %r, %r" % (folderName, fileName, buildRun.stderr))
+
+
+def one_site_that_is_built_twice():
+    siteVariables = {**BRAND_VARIABLES, "SHOP_CDN": "https://cdn.example/shop/"}
+    write_text(os.path.join(workFolder, "sources/site/brand/own.svg"), OWN_LOGO)
+    builtFolders = [os.path.join(os.path.dirname(build_small(caseName, BRAND_FILES, {"prefix": "SHOP", "statusPages": {"404": "gone.html"}}, {}, siteVariables)[1]), "site.example") for caseName in ("static-host", "name-server")]
+    check_equal(len(names_under(builtFolders[0])) > 9, True, "something is built")
+    check_equal(*([(fileName, read_text(os.path.join(builtFolder, fileName))) for fileName in names_under(builtFolder)] for builtFolder in builtFolders), "every file is the same, wherever it is built")
+
+
 def the_values_of_a_host():
     metaPage = '<!doctype html><title>Shop</title><meta name="viewport" content="width=device-width"><meta name="service" content="wss://dev.example"><meta content=\'none\' name=\'brand\'><meta name="menu-side"><script type="module" src="shop.js"></script>'
     hostValues = {"service": "wss://api.example/?a=1&b=2", "brand": "Shop \"North\" <1> \\1", "menu-side": "right"}
@@ -315,6 +368,9 @@ def a_site_from_its_variables():
     check_equal([pagePolicy.get(directiveName) for directiveName in ("connect-src", "img-src", "frame-src", "script-src", "style-src")], ["'self' https://cdn.example/ wss://api.example:8443 wss://events.example", "'self' https://cdn.example/ https://photo.example https://map.example:444", "https://help.example", "'self' https://cdn.example/", "'self' https://cdn.example/"], "the policy, each origin once")
     buildRun, otherFolder = build_small("site", {}, {"prefix": "SHOP", "hosts": {}}, {}, {"SHOP_DOMAIN": "site.example", "SHOP_SCRIPTS": "https://map.example", "SHOP_LOKO": "soft"})
     check_equal((buildRun.returncode, sorted(buildRun.stderr.splitlines())), (0, ["build-application.py: SHOP_LOKO is no setting of a site, and changes nothing", "build-application.py: SHOP_SCRIPTS lets the page run scripts of https://map.example"]), "what the one who builds is told")
+    valuePage = SERVICE_PAGE.replace("<script", '<meta name="sign-in-address" content="none"><meta name="back" content="#ffffff"><script', 1)
+    buildRun, otherFolder = build_small("site", {"index.html": valuePage}, {"prefix": "SHOP"}, {}, {"SHOP_DOMAIN": "site.example", "SHOP_SERVICE": "https://api.example", "SHOP_VALUE_SIGN_IN_ADDRESS": "https://id.example/realms/shop?a=1", "SHOP_VALUE_BACK": "#102030"})
+    check_equal((buildRun.returncode, buildRun.stderr, read_metas(read_text(os.path.join(hostFolder, "www/index.html")))), (0, "", {"service": "https://api.example", "sign-in-address": "https://id.example/realms/shop?a=1", "back": "#102030"}), "texts of its own, by the name of their place")
     buildRun, hostFolder = build_small("unnamed", {}, {"prefix": "SHOP"})
     check_equal((buildRun.returncode, buildRun.stderr, os.path.isdir(hostFolder)), (0, "", True), "with no variable the hosts of the settings file are built")
 
@@ -451,8 +507,9 @@ def what_a_site_may_not_say():
     for variableName, variableText in (
         ("SHOP_DOMAIN", "https://site.example"), ("SHOP_DOMAIN", "../up"), ("SHOP_LIBRARIES", "http://cdn.example/"), ("SHOP_LIBRARIES", "https://cdn.example"), ("SHOP_LIBRARIES", "https://cdn.example/;sandbox/"), ("SHOP_CDN", "https://cdn.example/shop"), ("SHOP_CDN", "http://cdn.example/"), ("SHOP_SERVICE", "api.example"), ("SHOP_SERVICE", "ws://api.example"),
         ("SHOP_IMAGES", "https://photo.example/a"), ("SHOP_IMAGES", "https://*.example"), ("SHOP_IMAGES", "wss://photo.example"), ("SHOP_IMAGES", "https://a.example\\\\\\,https://b.example"), ("SHOP_CONNECTS", "http://events.example"),
-        ("SHOP_FRAMES", "https://help.example; script-src *"), ("SHOP_SCRIPTS", "'unsafe-inline'"), ("SHOP_STYLES", "*")):
-        buildRun, hostFolder = build_small("refused-site", {"index.html": SERVICE_PAGE}, {"prefix": "SHOP"}, {}, {"SHOP_DOMAIN": "site.example", variableName: variableText})
+        ("SHOP_FRAMES", "https://help.example; script-src *"), ("SHOP_SCRIPTS", "'unsafe-inline'"), ("SHOP_STYLES", "*"),
+        ("SHOP_VERSIONS", "site/before\nsite/after"), ("SHOP_VALUE_SERVICE", "https://api.example"), ("SHOP_VALUE_DESCRIPTION", "Lamps"), ("SHOP_VALUE_SIDE", "a<b"), ("SHOP_VALUE_NOWHERE", "left")):
+        buildRun, hostFolder = build_small("refused-site", {"index.html": SERVICE_PAGE + '<meta name="side">'}, {"prefix": "SHOP"}, {}, {"SHOP_DOMAIN": "site.example", variableName: variableText})
         check_equal((buildRun.returncode, variableName + " " in buildRun.stderr, "Traceback" in buildRun.stderr, os.path.exists(os.path.dirname(hostFolder))), (1, True, False, False), "%s=%s, %r" % (variableName, variableText, buildRun.stderr))
     for settingParts, siteVariables, expectedWord in (({"prefix": "SHOP"}, {"SHOP_IMAGES": "https://photo.example"}, "SHOP_DOMAIN"), ({"prefix": "SHOP", "hosts": {}}, {}, "SHOP_DOMAIN"), ({"prefix": "shop-1"}, {}, "prefix")):
         buildRun, hostFolder = build_small("refused-site", {}, settingParts, {}, siteVariables)
@@ -474,6 +531,7 @@ def what_the_build_refuses():
         ("a style in an element", {"index.html": '<!doctype html><title>Shop</title><script type="module" src="shop.js"></script><p style="color:red">'}, {}, {}, "style="),
         ("a page of a status that is not there", {}, {"statusPages": {"404": "gone.html"}}, {}, "gone.html"),
         ("the first page as that of a status", {}, {"statusPages": {"404": "index.html"}}, {}, "index.html"),
+        ("a page of many statuses that would go over another file", {"fault.html": CODE_PAGE, "fault-404.html": GONE_PAGE}, {"statusPages": {"404": "fault.html"}}, {}, "fault-404.html"),
         ("a status that is no fault", {"gone.html": GONE_PAGE}, {"statusPages": {"200": "gone.html"}}, {}, "200"),
         ("a script in the page of a status", {"gone.html": GONE_PAGE + "<script>let a;</script>"}, {"statusPages": {"404": "gone.html"}}, {}, "<script>"),
         ("a link of a status page that depends on the asked address", {"gone.html": GONE_PAGE + '<a href="help.html">Help</a>'}, {"statusPages": {"404": "gone.html"}}, {}, "help.html"),
@@ -497,7 +555,7 @@ def what_the_build_refuses():
 
 shutil.rmtree(workFolder, ignore_errors=True)
 try:
-    for testCase in (what_stands_where, the_version_is_of_the_content, the_policy_of_a_host, a_page_for_a_status, the_values_of_a_host, a_site_from_its_variables, all_files_from_a_cdn, the_name_and_the_logo_of_a_site, the_font_and_the_colours_of_a_site, the_applications_of_a_host, what_a_site_may_not_say, what_the_build_refuses, the_example_for_two_hosts, a_policy_that_refuses_is_heard):
+    for testCase in (what_stands_where, the_version_is_of_the_content, the_policy_of_a_host, a_page_for_a_status, one_page_for_many_statuses, the_versions_before, one_site_that_is_built_twice, the_values_of_a_host, a_site_from_its_variables, all_files_from_a_cdn, the_name_and_the_logo_of_a_site, the_font_and_the_colours_of_a_site, the_applications_of_a_host, what_a_site_may_not_say, what_the_build_refuses, the_example_for_two_hosts, a_policy_that_refuses_is_heard):
         try:
             testCase()
             reportLines.append("PASS " + testCase.__name__.replace("_", " "))

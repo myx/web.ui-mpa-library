@@ -43,6 +43,8 @@ It compiles nothing and needs nothing but Python 3, and `awk` for `SATURATION`. 
 | `libraries` | The folders that hold the folders of the libraries, such as a `src/`. With none it is the folder of the settings file |
 | `leaveOut` | Names that stay out, such as `*.map`. A name that begins with a dot, and `*.md`, stay out always |
 | `statusPages` | The page that the server shows for a status, such as `{ "404": "not-found.html" }`, see [below](#pages-of-a-status) |
+| `fixedFiles` | The files that keep their address in every version, such as `["sign-in/silent.html"]`, see [below](#files-at-a-fixed-address) |
+| `allow` | More sources by the name of a directive of [the policy](#the-policy), for every host |
 | `hosts` | A name and its settings for each host. `{}` is a host that serves everything itself |
 | `prefix` | The first part of the variables in which a site says how it runs the application, such as `SHOP`, see [below](#a-site-from-its-variables). With it `hosts` may be left out |
 
@@ -51,7 +53,7 @@ It compiles nothing and needs nothing but Python 3, and `awk` for `SATURATION`. 
 | `cdn` | The address of a CDN that has all files of the page, see [below](#files-from-a-cdn). With none the host serves them |
 | `libraries` | The address of a CDN that has the libraries. With none they stand with the files of the application |
 | `service` | The other hosts that the application talks to. Its own host is allowed always |
-| `allow` | More sources by the name of a directive of the policy |
+| `allow` | The same for this host alone, beside those of the application |
 | `values` | What differs from host to host, such as `{ "service": "wss://api.example" }`, see [below](#values-of-a-host) |
 | `versions` | A folder with the versions before, see [below](#the-versions-before) |
 
@@ -79,6 +81,7 @@ The first part of each name is the `prefix` of the application. The ending means
 | `NAME`, `SHORT` | The name of the application there, up to 40 letters, and the one under its icon, up to 12 | The name of the application. With no `SHORT`, `NAME` serves |
 | `ABOUT` | What it is, in one line up to 200 letters | What the application says |
 | `MARK` | The logo, an `.svg` file, with its icons beside it, see [below](#the-name-and-the-logo-of-a-site) | That of the application |
+| `IDENTITY` | The `id` of the manifest, an address that begins with one `/`, see [below](#the-name-and-the-logo-of-a-site) | That of the application |
 | `COLOUR`, `BACKGROUND` | The theme colour, and the colour while the installed application starts, as `#rrggbb` | Those of the application |
 | `BACK`, `FRONT`, `PANE`, `INK` | The ground of the page, the heads and main buttons, the pane of the menus, and the text, as `#rrggbb`, see [below](#the-font-and-the-colours-of-a-site) | Those of the style |
 | `LANGUAGE` | The language of the page before its script runs | That of the page |
@@ -111,6 +114,9 @@ The build puts them in where the application has its own, in the page, in the pa
 - **Name.** The `<title>` of the first page is the name of the application. Wherever that word stands in a text of a page, or in an `alt`, `title`, `content` or `aria-label`, the name of the site goes over it. A script does not change: one that shows the name reads it from the page.
 - **Logo.** The `.svg` that the first page names with `rel="icon"` is the logo of the application. The file of the site takes its place under the same address, so it stands also in the `<noscript>` and in the page of a status.
 - **Icons.** A `.png` whose name begins as that of the logo, such as `i/shop-192.png`, is one of its icons. The site has its own beside `MARK`, such as `own-192.png` beside `own.svg`. One that the site lacks is named in a line and left out, so no page shows the icon of another.
+- **Other drawings.** An `.svg` whose name begins so too, such as `i/shop-wide.svg` for a wide head, is another drawing of the logo. The site has its own as `own-wide.svg`. Where it has none the logo itself stands there, and a line says so. So give no other picture such a name.
+- **`favicon.ico`** at the top of the application is the one of the site, `own.ico` beside `own.svg`. One that the site lacks is left out. Browsers ask for it at that address, so name it in `fixedFiles` too.
+- **Identity.** A browser knows an installed application by the `id` of its manifest. Where a site had another application before, `IDENTITY` with the `id` of that one makes the new one its next version. The former manifest may have none: its `id` is then its `start_url`. Never change it later, or people have two applications.
 - The path of `MARK` begins at the folder of the sources in `MDSC_SOURCE`, which the prepare stage sets. With none it begins at the folder of the settings file.
 - **Language and look.** The build changes the address of each `…-lang-<language>.css` and `mlt-style-<look>.css` of the page. It refuses one that is not there.
 - Of the `<meta>` tags, it fills `application-name`, `apple-mobile-web-app-title`, `description` and `theme-color` where the page has them.
@@ -144,7 +150,7 @@ The host then says where those files go, such as `image-install:deploy-sync-file
 ## What it does
 
 - **A version is made of the content.** Its name is a hash of every file, so the same files give the same version, and one changed letter gives another. Nobody writes it.
-- **Almost every file stands in a folder of the version**, such as `v3f09…/shop.js`, and may be kept for ever. The page, the pages of a status, the worker and the manifest keep their addresses, with the pictures that the manifest names.
+- **Almost every file stands in a folder of the version**, such as `v3f09…/shop.js`, and may be kept for ever. The page, the pages of a status, the worker and the manifest keep their addresses, with the pictures that the manifest names and the `fixedFiles`.
 - **The addresses are rewritten**: those of the page, those of the stylesheets, and those of `import` in the scripts. So `../ui-mlt-library/src/mlt261/index.js` of the source becomes the file of the version, or that of the CDN of the libraries.
 - **The line `APP_FILES` of the worker is filled** with every file and its hash, see [browser.md](browser.md).
 - A script or a style that the page takes from a CDN gets its hash as `integrity`.
@@ -197,6 +203,16 @@ For every page of a status:
 
 The server sends that page with the status itself, and with the headers that `headers.json` has for the page. The build sets up no server.
 
+## Files at a fixed address
+
+Some addresses are known to others: the page that a sign-in service sends the browser back to, or a worker that takes the place of an older one. Name such files in `fixedFiles`, by their path in the application.
+
+- Each stands at that path in every version, and a browser asks for it anew each time (`no-cache`).
+- **A page** gets the name, the language and the values of the site, and the policy of the first page. **A script** gets the policy of a worker. The files that they name come from the folder of the version, or from the CDN.
+- It is no file of the version, so the worker does not keep it, and it is not there without a connection.
+- A script or a stylesheet of the version may name one, and with `cdn` it may not: the CDN has no such file.
+- The page, the pages of a status and the worker keep their addresses without that, and are refused here.
+
 ## Values of a host
 
 Write a `<meta>` for each value into the page. Its `content` is what a host with no such value gets:
@@ -238,10 +254,12 @@ The files of one site may go to hosts of two kinds, such as all of them to a sta
 
 `headers.json` has the headers by address. An address that ends with `/` holds for all below it, and the longest one that fits counts.
 
-The security policy of the page allows its own host, the CDNs and the `service`, and nothing else. It allows no script and no style in the page itself, so the build refuses a page that has one.
+The security policy of the page allows its own host, the CDNs and the `service`, and nothing else but what `allow` adds. It allows no script and no style in the page itself, so the build refuses a page that has one.
 
 The `Content-Security-Policy` goes with the page as a header. Written into the page as a `<meta>` it would not say who may frame the page.
 
+- **What the application itself needs everywhere stands in its own `allow`**, such as `{ "frame-src": ["'self'", "https:"] }` where it shows devices of people at addresses that nobody knows before. Every site then has it, and adds its own with `FRAMES` and the others.
+- Open there only what cannot be named. A source as wide as `https:` for `script-src` lets any host run code in the page.
 - A sign-in provider needs no place in the policy. `ProviderTrip` leaves the page for the service, and the service sends the browser on, so the page loads nothing from the provider.
 - The host of a CDN says itself who may load from it (CORS). This step knows the hosts of one application only, and writes no such list.
 
@@ -259,6 +277,8 @@ It ends with one line and writes nothing where:
 - a variable of a site is not what its table says, or `DOMAIN` is missing where another one is set. The line names the variable.
 - a page of a status is not there, is the first page, or has a link that depends on the asked address. Also where the page made for a status would go over a file of the application.
 - the folder of the versions before is not there, or holds something else than folders, or one with a name that the application has.
+- a name in `fixedFiles` is no file of the application, or keeps its address without that.
+- `allow` has something else than a list of sources, or a source with a space, a `;` or a comma in it.
 - a value is no text, or no page has a `<meta>` of its name.
 - a script or a stylesheet of the application has the name of one of the `hosts` in it, in a comment too. These files are the same for every host, so the name goes into the `values`. A name with no dot, such as `localhost`, is not looked for.
 

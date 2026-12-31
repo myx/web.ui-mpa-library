@@ -187,6 +187,15 @@ document.getElementById("testReport").innerHTML = "<li></li>";
 document.querySelector("li").textContent = `${fontState === "loaded" ? "PASS" : "FAIL"} the font of the site, ${fontState}`;
 document.documentElement.dataset.testResult = fontState === "loaded" ? "pass" : "fail";
 </script>"""
+## a sign-in service sends a frame back to such a page, and its script has to come from the folder of the version
+FIXED_CHECK_PAGE = """<!doctype html><ul id="testReport"></ul><iframe src="/sign-in/silent.html"></iframe><script type="module">
+const frameWord = () => document.querySelector("iframe").contentDocument?.documentElement.dataset.silent;
+for (const lastMoment = Date.now() + 10000 ; !frameWord() && Date.now() < lastMoment ;) { await new Promise((resolve) => setTimeout(resolve, 50)); }
+const isRight = frameWord() === "wss://api.example";
+document.getElementById("testReport").innerHTML = "<li></li>";
+document.querySelector("li").textContent = `${isRight ? "PASS" : "FAIL"} the page at its fixed address, ${frameWord()}`;
+document.documentElement.dataset.testResult = isRight ? "pass" : "fail";
+</script>"""
 OWN_LOGO = '<svg xmlns="http://www.w3.org/2000/svg" width="37" height="20"><rect width="37" height="20"/></svg>'
 
 
@@ -219,7 +228,7 @@ def the_example_for_two_hosts():
         check_equal(pageLines, ["PASS", "PASS each file of the list has its hash ", "PASS the application starts and shows its sign-in", "PASS its words are there"], hostName)
         check_equal(refusedMatters, [], "what the policy refused at " + hostName)
     sharedNames = names_under(os.path.join(workFolder, "example/shared.example/www"))
-    check_equal([sharedName for sharedName in sharedNames if "261" in sharedName], [], "no library is copied where a CDN has it")
+    check_equal([sharedName for sharedName in sharedNames if re.search("/m(lt|pa)261", sharedName)], [], "no library is copied where a CDN has it")
     check_equal(len([1 for fileAddress in read_files(os.path.join(workFolder, "example/shared.example"), "lamps-worker.js")["files"] if fileAddress.startswith("http://127.0.0.1:%d/mlt261/" % cdnPort)]) > 50, True, "its files are in the list")
     check_equal(re.findall(r"<script[^>]*mlt-check[^>]*>", read_text(os.path.join(workFolder, "example/shared.example/www/index.html")))[0].count("integrity=\"sha256-"), 1, "a script of another host has its hash in the page")
 
@@ -500,6 +509,72 @@ def the_brand_of_a_site():
         check_equal((buildRun.returncode, variableName + " " in buildRun.stderr, "Traceback" in buildRun.stderr), (1, True, False), "%s=%s, %r" % (variableName, variableText, buildRun.stderr))
 
 
+FIXED_FILES = {
+    "sign-in/silent.html": '<!doctype html><title>Shop</title><meta name="service" content="/api"><script type="module" src="../silent.js"></script><a href="deeper">Shop</a>',
+    "silent.js": 'import "./parts/cart.js";\ndocument.documentElement.dataset.silent = document.querySelector("meta").content;\n',
+    "old-worker.js": 'import { el } from "./lib261/index.js";\n', "robots.txt": "none", "index.html": SERVICE_PAGE
+}
+FIXED_SETTINGS = {"prefix": "SHOP", "fixedFiles": ["sign-in/silent.html", "old-worker.js", "robots.txt"]}
+
+
+def the_files_at_a_fixed_address():
+    siteVariables = {"SHOP_DOMAIN": "site.example", "SHOP_SERVICE": "wss://api.example", "SHOP_NAME": "Lamps"}
+    buildRun, otherFolder = build_small("fixed", FIXED_FILES, FIXED_SETTINGS, {}, siteVariables)
+    check_equal((buildRun.returncode, buildRun.stderr), (0, ""), "the build")
+    hostFolder = os.path.join(os.path.dirname(otherFolder), "site.example")
+    appFiles = read_files(hostFolder, "shop-worker.js")
+    versionName, servedNames = appFiles["version"], names_under(os.path.join(hostFolder, "www"))
+    check_equal([[servedName for servedName in servedNames if servedName.endswith(fixedName)] for fixedName in FIXED_SETTINGS["fixedFiles"]], [[fixedName] for fixedName in FIXED_SETTINGS["fixedFiles"]], "each stands at its address, and nowhere else")
+    check_equal([fileAddress for fileAddress in appFiles["files"] if any(fixedName in fileAddress for fixedName in FIXED_SETTINGS["fixedFiles"])], [], "the worker keeps none of them")
+    fixedText = read_text(os.path.join(hostFolder, "www/sign-in/silent.html"))
+    check_equal((re.findall(r'(?:(?:href|src|content)="|<title>)([^"<]*)', fixedText), read_text(os.path.join(hostFolder, "www/old-worker.js"))), (["Lamps", "wss://api.example", "../%s/silent.js" % versionName, "deeper"], 'import { el } from "./%s/lib261/index.js";\n' % versionName), "what they name is of the version, and a page has the name and the values of the site")
+    hostHeaders = json.loads(read_text(os.path.join(hostFolder, "headers.json")))
+    check_equal([hostHeaders.get(fixedName) == wantedHeaders for fixedName, wantedHeaders in (("sign-in/silent.html", hostHeaders["./"]), ("old-worker.js", hostHeaders["shop-worker.js"]), ("robots.txt", {"Cache-Control": "no-cache", "X-Content-Type-Options": "nosniff"}))], [True] * 3, "a page has the headers of the page, a script those of the worker, and nothing is kept without asking")
+    check_equal(open_built(hostFolder, FIXED_CHECK_PAGE), (["PASS", "PASS the page at its fixed address, wss://api.example"], []), "in the browser")
+    for fileName, fileText in (("sign-in/silent.html", FIXED_FILES["sign-in/silent.html"] + "<p>"), ("old-worker.js", ""), ("robots.txt", "all")):
+        build_small("fixed", {**FIXED_FILES, fileName: fileText}, FIXED_SETTINGS, {}, siteVariables)
+        check_equal(read_files(hostFolder, "shop-worker.js")["version"] != versionName, True, "another %s is another version" % fileName)
+    awayAddress = {**siteVariables, "SHOP_CDN": "https://cdn.example/"}
+    build_small("fixed", FIXED_FILES, FIXED_SETTINGS, {}, awayAddress)
+    versionName = read_files(hostFolder, "shop-worker.js")["version"]
+    check_equal(('src="https://cdn.example/%s/silent.js" integrity="sha256-' % versionName in read_text(os.path.join(hostFolder, "www/sign-in/silent.html")), read_text(os.path.join(hostFolder, "www/old-worker.js"))), (True, 'import { el } from "https://cdn.example/%s/lib261/index.js";\n' % versionName), "with a CDN they take its files")
+    check_equal([re.search("script-src ([^;]*)", json.loads(read_text(os.path.join(hostFolder, "headers.json")))[scriptName]["Content-Security-Policy"]).group(1) for scriptName in ("old-worker.js", "shop-worker.js")], ["'self' https://cdn.example/", "'self'"], "and may run them")
+    namingFiles = {**FIXED_FILES, "parts/cart.js": 'import "../old-worker.js";\n'}
+    build_small("fixed", namingFiles, FIXED_SETTINGS, {}, siteVariables)
+    check_equal(read_text(os.path.join(hostFolder, "www", read_files(hostFolder, "shop-worker.js")["version"], "parts/cart.js")), 'import "../../old-worker.js";\n', "a file of the version finds one")
+    buildRun, _ = build_small("fixed-refused", namingFiles, FIXED_SETTINGS, {}, awayAddress)
+    check_equal((buildRun.returncode, "parts/cart.js names old-worker.js" in buildRun.stderr), (1, True), "but not from a CDN, %r" % buildRun.stderr)
+
+
+def the_policy_of_the_application():
+    policySettings = {"prefix": "SHOP", "allow": {"frame-src": ["'self'", "https:"], "img-src": ["https://map.example"]}}
+    for caseName, hostParts, siteVariables, hostName, wantedImages in (
+        ("a site", {}, {"SHOP_DOMAIN": "site.example", "SHOP_IMAGES": "https://map.example,https://photo.example"}, "site.example", "'self' https://map.example https://photo.example"),
+        ("a host of the settings file", {"allow": {"img-src": ["https://sky.example"]}}, {}, "shop.example", "'self' https://map.example https://sky.example")):
+        buildRun, otherFolder = build_small("policy-of-all", {}, policySettings, hostParts, siteVariables)
+        pagePolicy = dict(policyPart.split(" ", 1) for policyPart in json.loads(read_text(os.path.join(os.path.dirname(otherFolder), hostName, "headers.json")))["./"]["Content-Security-Policy"].split("; "))
+        check_equal((buildRun.returncode, pagePolicy["frame-src"], pagePolicy["img-src"], pagePolicy["script-src"]), (0, "'self' https:", wantedImages, "'self'"), caseName)
+
+
+def the_other_drawings_and_the_identity_of_a_site():
+    for fileName, fileText in (("own.svg", OWN_LOGO), ("own-wide.svg", "<svg>wide</svg>"), ("own.ico", "ico")):
+        write_text(os.path.join(workFolder, "sources/site/drawings", fileName), fileText)
+    drawingFiles = {"index.html": '<!doctype html><title>Shop</title><link rel="manifest" href="shop.webmanifest"><link rel="icon" href="favicon.ico"><link rel="icon" href="i/shop.svg"><img src="i/shop-wide.svg" alt=""><img src="i/shop-small.svg" alt="">', "i/shop-wide.svg": "<svg/>", "i/shop-small.svg": "<svg/>", "i/shopper.svg": "<svg/>", "favicon.ico": "other", "i/shop-192.png": None, "shop.webmanifest": '{ "id": "/shop/", "icons": [{ "src": "i/shop.svg" }] }'}
+    drawingVariables = {"SHOP_DOMAIN": "site.example", "SHOP_MARK": "site/drawings/own.svg", "SHOP_IDENTITY": "/?former-start", "MDSC_SOURCE": BRAND_VARIABLES["MDSC_SOURCE"]}
+    buildRun, otherFolder = build_small("drawings", drawingFiles, {"prefix": "SHOP", "fixedFiles": ["favicon.ico"]}, {}, drawingVariables)
+    check_equal((buildRun.returncode, buildRun.stderr), (0, "build-application.py: SHOP_MARK has no own-small.svg beside it, and the logo stands in its place\n"), "the build")
+    hostFolder = os.path.join(os.path.dirname(otherFolder), "site.example")
+    versionFolder = os.path.join(hostFolder, "www", read_files(hostFolder, "shop-worker.js")["version"])
+    check_equal([read_text(os.path.join(versionFolder, "i", fileName)) for fileName in ("shop-wide.svg", "shop-small.svg", "shopper.svg")] + [read_text(os.path.join(hostFolder, "www/favicon.ico"))], ["<svg>wide</svg>", OWN_LOGO, "<svg/>", "ico"], "the drawings of the site, and no other file")
+    check_equal(json.loads(read_text(os.path.join(hostFolder, "www/shop.webmanifest")))["id"], "/?former-start", "the installed application stays the one it was")
+    os.remove(os.path.join(workFolder, "sources/site/drawings/own.ico"))
+    buildRun, _ = build_small("drawings", drawingFiles, {"prefix": "SHOP", "fixedFiles": ["favicon.ico"]}, {}, drawingVariables)
+    check_equal((buildRun.returncode, "own.ico" in buildRun.stderr, "favicon" in read_text(os.path.join(hostFolder, "www/index.html")), os.path.exists(os.path.join(hostFolder, "www/favicon.ico"))), (0, True, False, False), "a site with none shows no other, %r" % buildRun.stderr)
+    for identityText, fileTexts in (("former-start", {}), ("//other.example/", {}), ("https://site.example/", {}), ("/a b", {}), ("/", {"index.html": SERVICE_PAGE, "shop.webmanifest": None})):
+        buildRun, _ = build_small("refused-identity", fileTexts, {"prefix": "SHOP"}, {}, {"SHOP_DOMAIN": "site.example", "SHOP_IDENTITY": identityText})
+        check_equal((buildRun.returncode, "SHOP_IDENTITY " in buildRun.stderr, "Traceback" in buildRun.stderr), (1, True, False), "SHOP_IDENTITY=%s, %r" % (identityText, buildRun.stderr))
+
+
 ## As the prepare stage runs the script: its text on the stdin of bash, in an empty output folder, with the variables of the host alone.
 def the_applications_of_a_host():
     build_small("host/source", settingParts={"prefix": "SHOP"})
@@ -555,6 +630,13 @@ def what_the_build_refuses():
         ("a CDN with no https", {}, {}, {"libraries": "http://cdn.example/"}, "https"),
         ("a CDN of all files with no https", {}, {}, {"cdn": "http://cdn.example/"}, "https"),
         ("a host that is no name", {}, {"hosts": {"../up": {}}}, {}, "../up"),
+        ("a fixed file that is not there", {}, {"fixedFiles": ["gone.js"]}, {}, "gone.js"),
+        ("a fixed file that is the page", {}, {"fixedFiles": ["index.html"]}, {}, "index.html"),
+        ("a fixed file that is the worker", {}, {"fixedFiles": ["shop-worker.js"]}, {}, "shop-worker.js"),
+        ("a fixed page with a script in it", {"silent.html": "<!doctype html><title>Shop</title><script>let a;</script>"}, {"fixedFiles": ["silent.html"]}, {}, "silent.html"),
+        ("a policy that is no list", {}, {"allow": {"frame-src": "https:"}}, {}, "frame-src"),
+        ("a source that brings a directive", {}, {"allow": {"frame-src": ["https:; script-src *"]}}, {}, "frame-src"),
+        ("a source of a host that brings a directive", {}, {}, {"allow": {"img-src": ["https://a.example; script-src *"]}}, "img-src"),
         ("a setting it does not know", {}, {"host": {}}, {}, "host"),
         ("a script in the page", {"index.html": '<!doctype html><title>Shop</title><script type="module" src="shop.js"></script><script>let a;</script>'}, {}, {}, "<script>"),
         ("a style in the page", {"index.html": '<!doctype html><title>Shop</title><script type="module" src="shop.js"></script><style>a{}</style>'}, {}, {}, "<style>"),
@@ -586,7 +668,7 @@ def what_the_build_refuses():
 
 shutil.rmtree(workFolder, ignore_errors=True)
 try:
-    for testCase in (what_stands_where, the_version_is_of_the_content, the_policy_of_a_host, a_page_for_a_status, one_page_for_many_statuses, the_versions_before, one_site_that_is_built_twice, the_values_of_a_host, a_site_from_its_variables, all_files_from_a_cdn, the_name_and_the_logo_of_a_site, the_font_and_the_colours_of_a_site, the_brand_of_a_site, the_applications_of_a_host, what_a_site_may_not_say, what_the_build_refuses, the_example_for_two_hosts, a_policy_that_refuses_is_heard):
+    for testCase in (what_stands_where, the_version_is_of_the_content, the_policy_of_a_host, a_page_for_a_status, one_page_for_many_statuses, the_versions_before, one_site_that_is_built_twice, the_values_of_a_host, a_site_from_its_variables, all_files_from_a_cdn, the_name_and_the_logo_of_a_site, the_font_and_the_colours_of_a_site, the_brand_of_a_site, the_files_at_a_fixed_address, the_policy_of_the_application, the_other_drawings_and_the_identity_of_a_site, the_applications_of_a_host, what_a_site_may_not_say, what_the_build_refuses, the_example_for_two_hosts, a_policy_that_refuses_is_heard):
         try:
             testCase()
             reportLines.append("PASS " + testCase.__name__.replace("_", " "))

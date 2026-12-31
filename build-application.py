@@ -15,7 +15,7 @@ import subprocess
 import sys
 import urllib.parse
 
-SETTING_NAMES = {"name", "folder", "page", "worker", "libraries", "leaveOut", "statusPages", "prefix", "hosts"}
+SETTING_NAMES = {"name", "folder", "page", "worker", "libraries", "leaveOut", "statusPages", "fixedFiles", "allow", "prefix", "hosts"}
 HOST_SETTING_NAMES = {"cdn", "libraries", "service", "allow", "values", "versions"}
 ## what a site says in `<prefix>_<ending>`: the shape of a value, and that shape in words. PAGE is for the one who starts the build
 SITE_ORIGIN = r"https://[a-z0-9]([a-z0-9.-]*[a-z0-9])?(:[0-9]+)?"
@@ -30,6 +30,7 @@ SITE_SETTINGS = {
     "COLOUR": SITE_COLOUR, "BACKGROUND": SITE_COLOUR, "BACK": SITE_COLOUR, "FRONT": SITE_COLOUR, "PANE": SITE_COLOUR, "INK": SITE_COLOUR,
     "LANGUAGE": ("[a-z]+", "a language in small letters"), "LOOK": ("[a-z0-9-]+", "a style in small letters"),
     "MARK": (r".+\.svg", "the path of an .svg file"),
+    "IDENTITY": (r"/(?!/)[^\s\\]*", "an address of the site that begins with one /"),
     "FONT": (r".+/[A-Za-z0-9._-]+\.(woff2?|ttf|otf)", "the path of a .woff2, .woff, .ttf or .otf file in a folder of its own, its name of letters, digits, dots and dashes"),
     "SATURATION": ("100|[1-9]?[0-9]", "a whole number from 0 to 100"),
     "VERSIONS": (r"[^\s\\]+", "the path of one folder")
@@ -167,6 +168,11 @@ for manyName in list(shownTexts)[1:]:
                 stop_build("statusPages: %s gives %s for %s, and the application has a file of that name" % (manyName, codeName, statusCode))
             ownPaths[os.path.join(appFolder, codeName)] = statusPages[statusCode] = codeName
             shownTexts[codeName] = re.sub(r"""(\sdata-status=["'])%s(?=["'])""" % codeMatch[1], lambda placeMatch: placeMatch[1] + statusCode, READ_TEXT.sub(lambda textMatch: re.sub(r"(?<!\w)%s(?!\w)" % codeMatch[1], statusCode, textMatch[0]), manyText))
+statusNames, fixedFiles = set(statusPages.values()), buildSettings.get("fixedFiles", [])
+for fixedName in fixedFiles:
+    if fixedName in (*shownTexts, workerName) or os.path.join(appFolder, fixedName) not in ownPaths:
+        stop_build("fixedFiles: %s %s" % (fixedName, "keeps its address without that" if fixedName in (*shownTexts, workerName) else "is no file of the application"))
+shownTexts.update({fixedName: read_bytes(os.path.join(appFolder, fixedName)).decode() for fixedName in fixedFiles if fixedName.endswith(".html")})
 shownNames = list(shownTexts)
 for shownName, shownText in shownTexts.items():
     inlineMatch = INLINE_CODE.search(re.sub(r"<!--.*?-->", "", shownText, flags=re.S))
@@ -208,10 +214,13 @@ if siteTexts:
         if not os.path.isfile(siteStem + ".svg"):
             stop_build("%s_MARK names %s.svg, which is not there" % (sitePrefix, siteStem))
         for ownPath, ownName in list(ownPaths.items()):
-            if ownName == markStem + ".svg" or ownName.startswith(markStem + "-") and ownName.endswith(".png"):
-                sitePath = siteStem + ownName[len(markStem):]
+            if ownName in (markStem + ".svg", "favicon.ico") or ownName.startswith(markStem + "-") and ownName.endswith((".png", ".svg")):
+                sitePath = siteStem + (".ico" if ownName == "favicon.ico" else ownName[len(markStem):])
                 if os.path.isfile(sitePath):
                     siteFiles[ownName] = read_bytes(sitePath)
+                elif ownName.endswith(".svg"):
+                    print("build-application.py: %s_MARK has no %s beside it, and the logo stands in its place" % (sitePrefix, os.path.basename(sitePath)), file=sys.stderr)
+                    siteFiles[ownName] = read_bytes(siteStem + ".svg")
                 else:
                     print("build-application.py: %s_MARK has no %s beside it, and that icon is left out" % (sitePrefix, os.path.basename(sitePath)), file=sys.stderr)
                     goneNames.add(ownName)
@@ -245,6 +254,7 @@ if siteTexts:
         shownTexts[shownName] = re.sub(r"""<link\b[^>]*?\shref=["']([^"']+)["'][^>]*>""", lambda linkMatch: "" if goneNames and (file_of(shownPath, linkMatch[1]) or (0, ""))[1] in goneNames else linkMatch[0], shownText, flags=re.I)
     for goneName in goneNames:
         del ownPaths[os.path.join(appFolder, goneName)]
+    fixedFiles = [fixedName for fixedName in fixedFiles if fixedName not in goneNames]
 
 ## a name with no dot is a plain word too, so it is not looked for
 HOST_NAME = re.compile(r"(?<![\w.-])(?:%s)(?![\w-]|\.\w)" % "|".join([re.escape(hostName) for hostName in buildSettings["hosts"] if "." in hostName] or ["(?!)"]), re.I)
@@ -264,7 +274,7 @@ for ownPath, ownName in ownPaths.items():
                 usedFolders.add(namedFile[1].split("/")[0])
         for addressMatch in PAGE_ADDRESS.finditer(ownText) if ownPath.endswith(".js") else []:
             namedPath = os.path.normpath(os.path.join(os.path.dirname(ownPath), re.split(r"[?#]", addressMatch[1])[0]))
-            if addressMatch.end(1) not in importPlaces and (namedPath in libraryNames or ownPaths.get(namedPath, pageName) not in (*shownNames, workerName)):
+            if addressMatch.end(1) not in importPlaces and (namedPath in libraryNames or ownPaths.get(namedPath, pageName) not in (*shownNames, *fixedFiles, workerName)):
                 stop_build("%s names %s against the page, which moves. Write new URL(\"%s\", import.meta.url)" % (ownPath, addressMatch[1], addressMatch[1]))
 ## a library may name another one
 waitingFolders = sorted(usedFolders)
@@ -294,13 +304,15 @@ for ownPath, ownName in ownPaths.items():
                 stop_build("%s: %s" % (ownPath, readError))
             if "icons" in manifestData:
                 manifestData["icons"] = [iconData for iconData in manifestData["icons"] if os.path.relpath(os.path.normpath(os.path.join(os.path.dirname(ownPath), iconData["src"])), appFolder) not in goneNames]
-            shownParts = {"name": "NAME", "short_name": "SHORT" if "SHORT" in siteTexts else "NAME", "description": "ABOUT", "theme_color": "COLOUR", "background_color": "BACKGROUND", "lang": "LANGUAGE"}
+            shownParts = {"name": "NAME", "short_name": "SHORT" if "SHORT" in siteTexts else "NAME", "description": "ABOUT", "theme_color": "COLOUR", "background_color": "BACKGROUND", "lang": "LANGUAGE", "id": "IDENTITY"}
             manifestData.update({partName: siteTexts[endingName] for partName, endingName in shownParts.items() if endingName in siteTexts})
             siteFiles[ownName] = (json.dumps(manifestData, indent="\t", ensure_ascii=False) + "\n").encode()
         namedPictures = re.findall(r'"src"\s*:\s*"([^"]+)"', (siteFiles.get(ownName) or read_bytes(ownPath)).decode())
         stableNames.update(namedFile[1] for namedFile in (file_of(ownPath, pictureAddress) for pictureAddress in namedPictures) if namedFile)
 manifestNames = [stableName for stableName in sorted(stableNames) if stableName.endswith((".webmanifest", "manifest.json"))]
-fixedNames = {*shownNames, workerName, *manifestNames}
+if "IDENTITY" in siteTexts and not manifestNames:
+    stop_build("%s_IDENTITY has no place: the application has no manifest" % sitePrefix)
+fixedNames = {*shownNames, *fixedFiles, workerName, *manifestNames}
 workerPath = os.path.join(appFolder, workerName) if os.path.join(appFolder, workerName) in ownPaths else next((libraryPath for libraryPath, libraryName in libraryNames.items() if libraryName.endswith("/mpa-worker.js")), None)
 if workerPath is None:
     stop_build("no worker %s, and no library with mpa-worker.js" % workerName)
@@ -331,7 +343,7 @@ for hostName, hostSettings in buildSettings["hosts"].items():
 
     ## `\0` stands for the version until all is known that it is made of
     def move_addresses(ownName):
-        ownPath, ownPlace = os.path.join(appFolder, ownName), posixpath.dirname(ownName if ownName == pageName else "\0/" + ownName)
+        ownPath, ownPlace = os.path.join(appFolder, ownName), posixpath.dirname(ownName if ownName in fixedNames else "\0/" + ownName)
 
         def move_address(addressMatch):
             textBefore, fileAddress = [matchPart for matchPart in addressMatch.groups() if matchPart is not None]
@@ -343,19 +355,24 @@ for hostName, hostSettings in buildSettings["hosts"].items():
             if isLibrary and libraryAddress:
                 return textBefore + libraryAddress + fileName + addressRest
             ## the files of a version stand together, so only a page has to say where
-            if cdnAddress and ownName in shownNames and not isFixed:
+            if cdnAddress and ownName in fixedNames and not isFixed:
                 return textBefore + cdnAddress + "\0/" + fileName + addressRest
             ## the page of a status is shown at any address, so it names its files from the root of the host
-            if ownName in shownNames[1:]:
+            if ownName in statusNames:
                 return textBefore + ("/" if isFixed else "/\0/") + fileName + addressRest
-            if isFixed:
+            if isFixed and ownName in fixedNames:
                 return addressMatch[0]
-            movedAddress = posixpath.relpath("\0/" + fileName, ownPlace or ".")
+            if cdnAddress and fileName in fixedFiles:
+                stop_build("%s names %s, which stays with the host, and the other one goes to the CDN" % (ownPath, fileName))
+            movedAddress = posixpath.relpath(fileName if isFixed else "\0/" + fileName, ownPlace or ".")
             return textBefore + (movedAddress if movedAddress.startswith(".") else "./" + movedAddress) + addressRest
 
         return ADDRESS_SHAPES[os.path.splitext(ownName)[1]].sub(move_address, ownTexts[ownName])
 
     movedFiles = {ownName: move_addresses(ownName).encode() if ownName in ownTexts else siteFiles[ownName] if ownName in siteFiles else read_bytes(ownPath) for ownPath, ownName in ownPaths.items() if ownName not in fixedNames}
+    ## a file at a fixed address is no part of the version, and may name files that are
+    fixedTexts = {fixedName: move_addresses(fixedName) for fixedName in fixedFiles if fixedName in ownTexts and fixedName not in shownTexts}
+    fixedBytes = {fixedName: siteFiles.get(fixedName) or read_bytes(os.path.join(appFolder, fixedName)) for fixedName in fixedFiles if fixedName not in ownTexts}
     if not libraryAddress:
         movedFiles.update({libraryName: read_bytes(libraryPath) for libraryName, libraryPath in usedLibraryPaths.items()})
     ## the look of the page changes under its own name, so whatever chooses a look finds it
@@ -392,14 +409,14 @@ for hostName, hostSettings in buildSettings["hosts"].items():
     pageTexts = {}
     for shownName in shownNames:
         shownText = re.sub(r"""<(?:link|script)\b[^>]*?\s(?:href|src)=["'](https?://[^"'?#]+)["'][^>]*>""", add_integrity, move_addresses(shownName))
-        askedMatch = shownName != pageName and ASKED_ADDRESS.search(re.sub(r"<!--.*?-->", "", shownText, flags=re.S))
+        askedMatch = shownName in statusNames and ASKED_ADDRESS.search(re.sub(r"<!--.*?-->", "", shownText, flags=re.S))
         if askedMatch:
             stop_build("%s names %s, and a page of a status is shown at any address. Begin it with /" % (os.path.join(appFolder, shownName), askedMatch[1]))
         pageTexts[shownName] = META_TAG.sub(fill_value, shownText)
     unfilledNames = [valueName for valueName in hostSettings.get("values", {}) if valueName not in filledNames]
     if unfilledNames:
         stop_build("%s: no page has a <meta name=\"%s\"> for that value" % (hostName if not siteTexts else "%s_%s has no place" % (sitePrefix, "SERVICE" if unfilledNames[0] == "service" else "VALUE_" + unfilledNames[0].upper().replace("-", "_")), unfilledNames[0]))
-    versionName = "v" + hashlib.sha256("\n".join([*pageTexts.values(), workerText, *("%s %s" % hashRow for hashRow in sorted(fileHashes.items()))]).encode()).hexdigest()[:12]
+    versionName = "v" + hashlib.sha256("\n".join([*pageTexts.values(), workerText, *("%s %s" % hashRow for hashRow in sorted(fileHashes.items())), *fixedTexts.values(), *(hash_of(fileBytes) for fileBytes in fixedBytes.values())]).encode()).hexdigest()[:12]
     pageFiles = {shownName: shownText.replace("\0", versionName).encode() for shownName, shownText in pageTexts.items()}
     pageAddress = "./" if pageName == "index.html" else "./" + pageName
     appFiles = {"name": buildSettings["name"], "version": versionName, "files": {pageAddress: hash_of(pageFiles[pageName]), **{fileAddress.replace("\0", versionName): fileHash for fileAddress, fileHash in sorted(fileHashes.items())}}}
@@ -410,19 +427,23 @@ for hostName, hostSettings in buildSettings["hosts"].items():
         "connect-src": [*ownSources, *hostSettings.get("service", [])], "manifest-src": ["'self'"], "worker-src": ["'self'"],
         "base-uri": ["'none'"], "form-action": ["'self'"], "frame-ancestors": ["'self'"]
     }
-    for directiveName, moreSources in hostSettings.get("allow", {}).items():
-        pagePolicy[directiveName] = [knownSource for knownSource in pagePolicy.get(directiveName, []) if knownSource != "'none'"] + moreSources
+    for directiveName, moreSources in (*buildSettings.get("allow", {}).items(), *hostSettings.get("allow", {}).items()):
+        if not re.fullmatch("[a-z-]+", directiveName) or not isinstance(moreSources, list) or not all(isinstance(sourceText, str) and re.fullmatch(r"[^\s;,]+", sourceText) for sourceText in moreSources):
+            stop_build("%s: `allow` takes a list of sources for a directive, each with no space, ; or comma, and not %s: %s" % (hostName, directiveName, json.dumps(moreSources)))
+        knownSources = [knownSource for knownSource in pagePolicy.get(directiveName, []) if knownSource != "'none'"]
+        pagePolicy[directiveName] = list(dict.fromkeys(knownSources + moreSources))
     headers_with = lambda cacheRule, policyText=None: {"Cache-Control": cacheRule, "X-Content-Type-Options": "nosniff", **({"Content-Security-Policy": policyText} if policyText else {})}
     pageHeaders = headers_with("no-cache", "; ".join("%s %s" % (directiveName, " ".join(sourceList)) for directiveName, sourceList in pagePolicy.items()))
     hostHeaders = {
         pageAddress: pageHeaders, **{shownName: pageHeaders for shownName in shownNames},
         workerName: headers_with("no-cache", "default-src 'none'; script-src 'self'; connect-src " + " ".join(ownSources)),
-        **{manifestName: headers_with("no-cache") for manifestName in manifestNames},
+        **{fixedName: headers_with("no-cache", "default-src 'none'; script-src {0}; connect-src {0}".format(" ".join(ownSources))) for fixedName in fixedFiles if fixedName.endswith(".js")},
+        **{plainName: headers_with("no-cache") for plainName in (*manifestNames, *(fixedName for fixedName in fixedFiles if not fixedName.endswith((".html", ".js"))))},
         versionName + "/": headers_with("public, max-age=31536000, immutable")
     }
     hostFiles = {
         **pageFiles, workerName: re.sub(r"^const APP_FILES = .*;$", lambda lineMatch: "const APP_FILES = %s;" % json.dumps(appFiles), workerText, flags=re.M).encode(),
-        **stableFiles, **{versionName + "/" + fileName: fileBytes for fileName, fileBytes in movedFiles.items()}
+        **stableFiles, **fixedBytes, **{fixedName: fixedText.replace("\0", versionName).encode() for fixedName, fixedText in fixedTexts.items()}, **{versionName + "/" + fileName: fileBytes for fileName, fileBytes in movedFiles.items()}
     }
     ## a browser with an open page still asks for the files of the versions before
     if "versions" in hostSettings:

@@ -95,6 +95,14 @@ const testCases = {
 		app.transport.close();
 	},
 
+	async "the application's logical command bus runs a command from a view or a service"() {
+		const called = [];
+		const { app } = await openApp({ startAnswer: adaSession, commands: { "say-hi": (argument, pressedNode, commandData) => { called.push([argument, pressedNode, commandData]); } } });
+		assertEqual(app.commandBus.run("say-hi", "hall", { by: "service" }), undefined, "the command ran");
+		assertEqual(called, [["hall", null, { by: "service" }]], "the command from a view or a service");
+		app.transport.close();
+	},
+
 	async "a lost connection leaves the open screen, and its return brings the rows anew and opens nothing"() {
 		const { app, tellLog, serviceState, breakConnection, returnConnection } = await openApp({ startAnswer: adaSession });
 		breakConnection();

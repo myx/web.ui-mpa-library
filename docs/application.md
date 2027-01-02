@@ -131,7 +131,8 @@ shopApp.start();
 | `hasUnsent()` | Whether a person typed something that is not sent. It is then asked about before a sign-out and a new version |
 | `tellRefusal(error)` | Hears of each refusal. Without it the dialog `error` opens |
 
-- **The parts stand on it by their names:** `transport`, `serviceLists`, `personSession`, `messageRouter`, `keptValues`, `taskRunner`, `unsentGuard`, `viewState`, and where they were asked for `signInFlow`, `addressBook`, `keptFiles` and `installOffer`.
+- **The parts stand on it by their names:** `transport`, `serviceLists`, `personSession`, `messageRouter`, `keptValues`, `taskRunner`, `unsentGuard`, `viewState`, `commandBus`, and where they were asked for `signInFlow`, `addressBook`, `keptFiles` and `installOffer`.
+- **`commandBus` is the logical command bus.** `commandBus.run(name, argument, data)` calls the same command as a press of the plane, and a view or a service reaches it there.
 - The balloons of the plane go with a sign-out.
 - It brings the commands `sign-in`, `sign-out` and `retry`, and with their parts `new-version` and `install`. One of your own under the same name takes its place.
 - **A return of the connection opens nothing while a person is signed in.** The rows come anew, and the open screen stays. Another person, or a role taken by `actAs`, starts anew: with `addresses` the address opens, without it the first screen. An answer for the one before is dropped.

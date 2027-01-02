@@ -1,6 +1,6 @@
 // Runs in application.html. A test passes when its function returns, and fails when it throws.
 
-const { Application } = await import(
+const { Application, FeatureSet } = await import(
 	`${new URLSearchParams(location.search).get("library") || "../src/mpa261"}/mpa.js`
 );
 
@@ -100,6 +100,21 @@ const testCases = {
 		const { app } = await openApp({ startAnswer: adaSession, commands: { "say-hi": (argument, pressedNode, commandData) => { called.push([argument, pressedNode, commandData]); } } });
 		assertEqual(app.commandBus.run("say-hi", "hall", { by: "service" }), undefined, "the command ran");
 		assertEqual(called, [["hall", null, { by: "service" }]], "the command from a view or a service");
+		app.transport.close();
+	},
+
+	async "features of a person carry whether they are held and their own attributes"() {
+		const features = new FeatureSet(), changes = [];
+		features.addEventListener("change", () => changes.push(features.all().length));
+		features.take([
+			{ id: "confluence", isOn: true, attributes: { defaultSpace: "ENG", spaces: ["ENG", "OPS"], writable: ["ENG"] } },
+			{ id: "docs", isOn: false }
+		]);
+		assertEqual([features.isOn("confluence"), features.isOn("docs"), features.isOn("missing"), features.attributes("confluence").defaultSpace, features.attributes("missing"), features.all().length, changes], [true, false, false, "ENG", {}, 2, [2]], "the held features and their attributes");
+		features.take([]);
+		assertEqual([features.isOn("confluence"), features.all().length, changes], [false, 0, [2, 0]], "another person has none");
+		const { app } = await openApp({ startAnswer: { ...adaSession, features: [{ id: "confluence", isOn: true, attributes: { defaultSpace: "ENG" } }] } });
+		assertEqual([app.features.isOn("confluence"), app.features.attributes("confluence").defaultSpace], [true, "ENG"], "through the application");
 		app.transport.close();
 	},
 

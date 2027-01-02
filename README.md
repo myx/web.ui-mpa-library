@@ -15,7 +15,7 @@ Audience: developers who consider MPA for an application, or start with it.
 | `ServiceLists`, `MessageRouter`, `ServiceViews` | The lists of the service, what it pushes, and the views it opens |
 | `TaskRunner`, `CommandBus`, `followCommands`, `askedCommands`, `addressCommands` | Reads that drop a late answer, the logical command bus, the commands a person gives, and those that ask first |
 | `PersonSession`, `StepFlow`, `signInSteps`, `ProviderTrip`, `BrowserKey`, `Passkey` | The sign-in, the session and its end in every window |
-| `PersonOffers` | What the service offers to this person |
+| `PersonOffers`, `FeatureSet` | What the service offers to this person, and each feature's switch and attributes |
 | `ConnectionGuide`, `KeptLists` | What a person sees when the connection breaks, and the last lists for a start with no network |
 | `Model`, `KeptValues`, `ViewState` | The records with their changes, the choices of a person, and what is open and chosen |
 | `AddressBook`, `ScreenTrail` | Addresses that open a screen, and the way back |
@@ -66,6 +66,7 @@ One folder is one version, and its name is the version. A published version is n
 | [docs/application.md](docs/application.md) | From an empty folder to an application: page, manifest, start, build |
 | [docs/service.md](docs/service.md) | The connection, the frames, the requests, the lists and the pushed messages |
 | [docs/session.md](docs/session.md) | The keys, the sign-in, the session, the offers, a broken connection, the last lists |
+| [docs/features.md](docs/features.md) | The features of the current person: whether each is held, its attributes and its narrowing of content |
 | [docs/state.md](docs/state.md) | The model, the kept values, the addresses and the way back |
 | [docs/browser.md](docs/browser.md) | The kept files, a new version, the install and the count |
 | [docs/build.md](docs/build.md) | One step that makes an application ready for each host: version, list of the worker, page, policy |

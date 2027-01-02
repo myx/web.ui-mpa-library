@@ -141,6 +141,8 @@ shopApp.start();
 
 ## 5. What is your own
 
+The application layout is MLT's: a `ScreenFullView` has `layout.menu`, `layout.content` and `layout.status` containers. MPA keeps the view state that fills those regions and draws nothing.
+
 | What | Where |
 |---|---|
 | A word, a language | `shop-lang-en.css`, one more file for each language |

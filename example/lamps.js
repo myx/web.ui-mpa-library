@@ -9,7 +9,7 @@ export function startLamps({ url, createSocket }) {
 	templates.adopt(document);
 	const plane = new Plane(document.querySelector("plane"), { templates });
 	addButtons({ key: ["sign-out"] });
-	addForms({ lamp: { icon: "add", fields: [{ name: "place", kind: "text", required: true, max: 40 }], commands: ["add"] } });
+	addForms({ lamp: { icon: "add", fields: [{ name: "place", kind: "string", required: true, max: 40 }], commands: ["add"] } });
 	plane.addDialogs(basicDialogs());
 
 	const drawLamps = () => {

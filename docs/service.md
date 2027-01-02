@@ -98,7 +98,7 @@ followCommands(plane, { stop: (sessionId) => transport.ask("stop", { device: ses
 followCommands(plane, askedCommands(plane, {
 	stop: (lampId, pressedNode, { reason }) => transport.ask("lamp-stop", { lamp: lampId, reason })
 }, {
-	stop: (lampId) => ({ kind: "danger", text: `Stop ${lampId}?`, fields: [{ name: "reason", kind: "text" }] })
+	stop: (lampId) => ({ kind: "danger", text: `Stop ${lampId}?`, fields: [{ name: "reason", kind: "string" }] })
 }), tellRefusal);
 ```
 

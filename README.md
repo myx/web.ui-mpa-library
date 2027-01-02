@@ -13,7 +13,7 @@ Audience: developers who consider MPA for an application, or start with it.
 | `Application` | All of it in one call, joined |
 | `FrameTransport` | One WebSocket that comes back by itself, with one answer to each request |
 | `ServiceLists`, `MessageRouter`, `ServiceViews` | The lists of the service, what it pushes, and the views it opens |
-| `TaskRunner`, `followCommands`, `askedCommands`, `addressCommands` | Reads that drop a late answer, the commands a person gives, and those that ask first |
+| `TaskRunner`, `CommandBus`, `followCommands`, `askedCommands`, `addressCommands` | Reads that drop a late answer, the logical command bus, the commands a person gives, and those that ask first |
 | `PersonSession`, `StepFlow`, `signInSteps`, `ProviderTrip`, `BrowserKey`, `Passkey` | The sign-in, the session and its end in every window |
 | `PersonOffers` | What the service offers to this person |
 | `ConnectionGuide`, `KeptLists` | What a person sees when the connection breaks, and the last lists for a start with no network |

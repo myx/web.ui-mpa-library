@@ -90,7 +90,14 @@ followCommands(plane, { stop: (sessionId) => transport.ask("stop", { device: ses
 - A body of several requests asks `isWanted()` between them, and stops.
 - **An act is no read.** It goes as a command and is never dropped, because the service may have done it.
 
-`followCommands(plane, actions, tellRefusal)` joins the commands of a plane to what they do. An action gets the argument, the node pressed and the data. Where it gives a promise, the node waits for it. `tellRefusal(error)` hears of each failure once. A name that `actions` does not have is left to another listener.
+`CommandBus` holds the logical commands of an application: a press of the plane, a view command and a call of the application reach one action. Construct it with `{ <name>: (argument, pressedNode, commandData) => <nothing or a promise> }` and `tellRefusal(error)`. `follow(plane)` joins the commands of the plane, and `run(name, argument, data, pressedNode)` calls one from the application, a view or a service. A command from the plane takes the `data-arg` of the pressed node. Where the action gives a promise, a press makes its node wait, and `tellRefusal(error)` hears of each failure once. A name that nobody holds is left to another listener.
+
+```js
+const commandBus = new CommandBus({ stop: (lampId) => transport.ask("lamp-stop", { lamp: lampId }) }, tellRefusal).follow(plane);
+commandBus.run("stop", "hall", { by: "service" });
+```
+
+`followCommands(plane, actions, tellRefusal)` joins them in one call and returns the `CommandBus`.
 
 ### A command that asks first
 

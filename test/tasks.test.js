@@ -1,6 +1,6 @@
 // Runs in tasks.html. A test passes when its function returns, and fails when it throws.
 
-const { FrameError, TaskRunner, addressCommands, followCommands } = await import(
+const { CommandBus, FrameError, TaskRunner, addressCommands, followCommands } = await import(
 	`${new URLSearchParams(location.search).get("library") || "../src/mpa261"}/mpa.js`
 );
 
@@ -105,6 +105,24 @@ const testCases = {
 		assertEqual([plane.waitedNodes.length, toldErrors.length], [1, 1], "one with nothing to wait for, one that another listener knows, and one with no node");
 		plane.press("broken", pressedNode);
 		assertEqual(toldErrors, ["refused", "broken at once"], "one that fails at once");
+	},
+
+	async "one logical command bus takes a command from a press, a view or a service, and tells its refusal once"() {
+		const calledWith = [], toldErrors = [], plane = createPlane(), pressedNode = document.createElement("button");
+		pressedNode.dataset.arg = "hall";
+		const commandBus = new CommandBus({
+			open: (...callArguments) => { calledWith.push(callArguments); return "opened"; },
+			refuses: async () => { throw new Error("busy"); },
+			breaks: () => { throw new Error("at once"); }
+		}, (commandError) => toldErrors.push(commandError.message));
+		assertEqual([commandBus.run("open", "hall", { from: "service" }), calledWith], ["opened", [["hall", null, { from: "service" }]]], "a command from a view or a service");
+		assertEqual(commandBus.run("nobody-knows"), undefined, "a name that belongs to another listener");
+		commandBus.follow(plane);
+		plane.press("open", pressedNode, { by: "press" });
+		assertEqual(calledWith.at(-1), ["hall", pressedNode, { by: "press" }], "the same call from a press");
+		assertEqual(await resultOf(commandBus.run("refuses", "lamp", {})), ["failed", "busy"], "a refusal from a view or a service");
+		commandBus.run("breaks", "lamp", {});
+		assertEqual(toldErrors, ["busy", "at once"], "each refusal is told once");
 	},
 
 	async "an address opens in a tab, and a dialog shows it where no tab comes"() {
